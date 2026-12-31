@@ -378,10 +378,9 @@
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
   // What friends have of a card (services/friends_cards.py, holders), said one way everywhere.
-  const freeWords = n => (n ? `${n} free` : 'none free');
-  const friendSays = f => `${f.name || 'No name'} has ${f.count}, ${freeWords(f.free)}`;
+  const friendSays = f => `${f.name || 'No name'} has ${f.count}, ${DD.freeWords(f.free)}`;
   const friendsLine = friends => (!friends?.length ? '' : friends.length === 1 ? friendSays(friends[0])
-    : `${friends.length} friends, ${freeWords(friends.reduce((n, f) => n + f.free, 0))}`);
+    : `${friends.length} friends, ${DD.freeWords(friends.reduce((n, f) => n + f.free, 0))}`);
   const friendsSection = friends => (!friends?.length ? '' : `<section class="sect friends"><div class="sect-head"><h2>Friends</h2></div>
     <div class="rows">${friends.map(f => `<div class="friendrow">${esc(friendSays(f))}</div>`).join('')}</div></section>`);
 

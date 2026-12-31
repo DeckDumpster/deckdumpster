@@ -130,7 +130,8 @@
       rows = lines.filter(l => !l.basic).map((l, i) => ({ ...cardRow(l), i, line: l }));
       draw();
     }
-    const cardRow = c => ({
+    // The builder words what friends have itself (note), so its rows carry no friends to badge.
+    const cardRow = ({ friends, ...c }) => ({
       ...c, type_line: c.type_line || '', mana_cost: c.mana_cost || '', cmc: c.cmc || 0,
       set: c.set_code.toUpperCase(), set_code: c.set_code, set_name: c.set_name, cn: c.collector_number, rarity: c.rarity,
       image_uri: c.image_uri, tcg: c.tcg_price, ck: c.ck_price, ck_url: c.ck_url, qty: c.quantity ?? 1, owned: c.status !== 'buy' });
