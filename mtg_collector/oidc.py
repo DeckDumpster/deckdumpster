@@ -64,6 +64,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 
 from mtg_collector.cli.page_routes import INVITE_PATH
 from mtg_collector.mcp_auth import SKILL_CLIENT_PATH, McpAuth, Refusal
+from mtg_collector.table_access import TABLE_PATH
 
 ENV_PREFIX = "MTGC_OIDC_"
 ENV_AUTOMATION_TOKEN = "MTGC_AUTOMATION_TOKEN"
@@ -483,7 +484,8 @@ class OidcMiddleware:
     A changing request let in by a cookie or an Access token must also come from this
     site (``Oidc.own_origin``). That is checked here, in front of every route.
 
-    Browser navigations are sent to /auth/login; in-page requests (fetch/XHR) get a 401 the page turns into that redirect. A user
+    Browser navigations are sent to /auth/login (never from the virtual table's two
+    addresses, ``TABLE_PATH``); in-page requests (fetch/XHR) get a 401 the page turns into that redirect. A user
     signed in outside the group gets the 403 page. Public probes and automation
     (bearer token) pass. With a resource server configured, ``/mcp`` is judged by the
     access token alone, and so is an ``/api/*`` request that presents a bearer; this
@@ -595,7 +597,7 @@ class OidcMiddleware:
             return
         if user is not None:
             response: Response = HTMLResponse(FORBIDDEN_HTML, status_code=403)
-        elif not gated and self._navigates(scope):
+        elif not gated and not TABLE_PATH.fullmatch(path) and self._navigates(scope):
             target = scope["raw_path"].decode("latin-1")
             if scope["query_string"]:
                 target += "?" + scope["query_string"].decode("latin-1")

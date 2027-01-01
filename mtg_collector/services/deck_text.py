@@ -1,7 +1,8 @@
 """A deck as the usual text list and as CSV, and the link that opens it at the virtual table.
 
 The deck page (Play this deck, Copy list, Download CSV) and the `play_deck` tool
-both call `play_deck`.
+both call `play_deck`; the table's own page reads `play_decks` and `play_deck`
+(`/api/play/decks`).
 """
 
 from __future__ import annotations
@@ -93,6 +94,29 @@ def _csv(zones: dict[str, Counter]) -> str:
     return out.getvalue() if rows else ""
 
 
+def table_url() -> str:
+    """The virtual table's address without a trailing slash; "" when there is none."""
+    return os.environ.get(ENV_TABLE_URL, "").strip().rstrip("/")
+
+
+def play_decks(conn) -> list[dict]:
+    """[{"id", "name", "commander", "cards"}] of the decks whose list has a card, by name.
+
+    ``commander`` is the first name under Commander, or None; ``cards`` counts
+    the whole list.
+    """
+    repo = DeckRepository(conn)
+    decks = []
+    for deck in repo.list_all():
+        zones = _zones(repo, deck)
+        cards = sum(sum(held.values()) for held in zones.values())
+        if cards:
+            commander = min((key for key, n in zones["commander"].items() if n), default=None)
+            decks.append({"id": deck["id"], "name": deck["name"],
+                          "commander": commander[0] if commander else None, "cards": cards})
+    return decks
+
+
 def play_deck(conn, deck_id: int) -> dict | None:
     """{"list", "csv", "link"} of a deck, or None when there is no such deck.
 
@@ -105,7 +129,7 @@ def play_deck(conn, deck_id: int) -> dict | None:
         return None
     zones = _zones(repo, deck)
     text = _text(zones)
-    table = os.environ.get(ENV_TABLE_URL, "").strip().rstrip("/")
+    table = table_url()
     link = None
     if table and text:
         link = f"{table}/deck#name={quote(deck['name'], safe='')}&list={quote(text, safe='')}"
