@@ -87,13 +87,13 @@ def test_photo_reading(client):
     assert [i["id"] for i in ok(client.get("/api/ingest2/images?status=READY_FOR_OCR"))] == [image]
     assert ok(client.post("/api/ingest2/set-params", json={"image_id": image, "mode": "x"})) == {"ok": True}
 
-    stream = client.get(f"/api/ingest2/process/{image}")
+    stream = client.post(f"/api/ingest2/process/{image}")
     assert stream.headers["content-type"] == "text/event-stream"
     assert stream.headers["cache-control"] == "no-cache"
     assert "event: matches_ready" in stream.text and stream.text.endswith("event: done\ndata: {}\n\n")
-    refused(client.get(f"/api/ingest2/process/{image}"), 400,
+    refused(client.post(f"/api/ingest2/process/{image}"), 400,
             "Image status is READY_FOR_DISAMBIGUATION, not READY_FOR_OCR")
-    refused(client.get("/api/ingest2/process/999"), 404, "Image not found")
+    refused(client.post("/api/ingest2/process/999"), 404, "Image not found")
 
     detail = ok(client.get(f"/api/ingest2/images/{image}"))
     assert detail["card_names"] == [{"ocr_name": "Test Elves", "claude_name": "Test Elves"}]
@@ -109,13 +109,13 @@ def test_photo_reading(client):
     cards = [{"name": "Test Elves", "printing_ids": ["p1"]}]
     assert ok(client.post("/api/ingest2/update-cards", json={
         "image_id": image, "cards": cards}))["card_count"] == 1
-    assert ok(client.get(f"/api/ingest2/next-card?image_id={image}"))["auto_confirmed"] == 1
-    refused(client.get("/api/ingest2/next-card"), 404, "Image not found")
+    assert ok(client.post(f"/api/ingest2/next-card?image_id={image}"))["auto_confirmed"] == 1
+    refused(client.post("/api/ingest2/next-card"), 404, "Image not found")
 
 
 def test_photo_decisions(client):
     image = upload(client)["uploaded"][0]["id"]
-    assert client.get(f"/api/ingest2/process/{image}").status_code == 200
+    assert client.post(f"/api/ingest2/process/{image}").status_code == 200
     body = {"image_id": image, "card_idx": 0, "printing_id": "p1"}
     assert ok(client.post("/api/ingest2/confirm", json=body))["ok"]
     assert ok(client.post("/api/ingest2/correct", json={**body, "printing_id": "p2"}))["ok"]

@@ -1014,11 +1014,11 @@ def create_router(db_path: str) -> APIRouter:
     def pending(request: Request):
         return respond(request, ingest2_pending_disambiguation(get_conn))
 
-    @router.get("/api/ingest2/process/{image_id:path}")
+    @router.post("/api/ingest2/process/{image_id:path}")
     async def process(request: Request, image_id: str):
         return await _event_stream(request, get_conn, request_tenant_id(), int(image_id))
 
-    @router.get("/api/ingest2/next-card")
+    @router.post("/api/ingest2/next-card")
     def next_card(request: Request):
         image_id = params(request).get("image_id", [""])[0]
         return respond(request, ingest2_next_card(get_conn, int(image_id) if image_id else None))
