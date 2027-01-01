@@ -145,13 +145,16 @@ def test_the_table_can_read_no_other_route(site, provider):
     _, me = _session(site, provider)
     routes = [r for r in _declared_routes(site.app) if not r.startswith(LISTING)]
     assert len(routes) > 90  # positive control: the extraction found the surface
+    # Some routes raise on a made-up id; that answer is a 500, asked like any other.
+    client = TestClient(site.app, base_url=OWN, follow_redirects=False,
+                        raise_server_exceptions=False)
     for who in (me, {}):
         for route in routes:
             for method in ("GET", "OPTIONS"):
                 # An event stream never ends; nothing signed in asks for one.
                 if route.endswith("/stream") and who:
                     continue
-                r = site.request(method, route, headers={**who, "Origin": TABLE})
+                r = client.request(method, route, headers={**who, "Origin": TABLE})
                 assert _may_read(r) == (None, None), (method, route)
 
 
