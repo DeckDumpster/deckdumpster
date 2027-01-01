@@ -5,8 +5,13 @@ Handles lines like:
     6 Forest (ECL) 283
 
 Format: <quantity> <card name> (<set_code>) <collector_number> [*F*]
+
+A deck's expected list is also read from what the deck page hands out: this
+list under zone headings, or a CSV with a Zone column.
 """
 
+import csv
+import io
 from typing import Any, Dict, List, Optional, Tuple
 
 from mtg_collector.db.models import CollectionEntry
@@ -77,6 +82,72 @@ def parse_line(line: str, line_number: int) -> Dict[str, Any]:
         "Collector Number": collector_number,
         "Foil": "foil" if foil else "",
     }
+
+
+#: A deck's zones, and the heading each has in its text list.
+ZONE_HEADINGS = (("commander", "Commander"), ("mainboard", "Deck"), ("sideboard", "Sideboard"))
+
+#: The columns of a deck's CSV.
+DECK_CSV_HEADERS = ("Count", "Name", "Edition", "Collector Number", "Foil", "Zone")
+
+
+def parse_expected_list(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """A deck's expected list, from CSV or a text list: (rows, what is wrong).
+
+    A row is {line, name, set_code, collector_number, quantity, zone, finish}.
+    A finish of None names none: a text list, or a CSV without a Foil column.
+    """
+    text = text.strip()
+    header = next(csv.reader([text.split("\n", 1)[0]]), [])
+    if "Count" in header and "Name" in header:
+        return _parse_expected_csv(text)
+
+    zones = {heading: zone for zone, heading in ZONE_HEADINGS}
+    zone, rows, errors = "mainboard", [], []
+    for i, line in enumerate(text.split("\n"), 1):
+        line = line.strip()
+        if not line:
+            continue
+        if line in zones:
+            zone = zones[line]
+            continue
+        try:
+            parsed = parse_line(line, i)
+        except ParseError as e:
+            errors.append(str(e))
+            continue
+        rows.append({
+            "line": i, "name": parsed["Name"], "set_code": parsed["Edition"],
+            "collector_number": parsed["Collector Number"],
+            "quantity": int(parsed["Count"]), "zone": zone, "finish": None,
+        })
+    return rows, errors
+
+
+def _parse_expected_csv(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+    reader = csv.DictReader(io.StringIO(text, newline=""), restval="")
+    zones = [zone for zone, _ in ZONE_HEADINGS]
+    rows, errors = [], []
+    for row in reader:
+        i = reader.line_num
+        name = row["Name"].strip()
+        count = row["Count"].strip()
+        zone = row.get("Zone", "").strip().lower() or "mainboard"
+        if not name:
+            errors.append(f"Line {i}: missing card name")
+        elif not count.isdigit() or not int(count):
+            errors.append(f"Line {i}: expected a quantity in Count, got {count!r}")
+        elif zone not in zones:
+            errors.append(f"Line {i}: unknown zone {zone!r}")
+        else:
+            foil = row.get("Foil")
+            rows.append({
+                "line": i, "name": name, "set_code": row.get("Edition", "").strip(),
+                "collector_number": row.get("Collector Number", "").strip(),
+                "quantity": int(count), "zone": zone,
+                "finish": None if foil is None else foil.strip().lower() or "nonfoil",
+            })
+    return rows, errors
 
 
 class DecklistImporter(BaseImporter):

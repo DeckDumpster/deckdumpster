@@ -38,7 +38,7 @@
     tab: PARAMS.get('tab') === 'stats' ? 'stats' : 'cards', view: localStorage.getItem('dd-deck-view') || 'list',
     group: 'type', sort: 'mv', lsort: 'cmc', ldir: 'asc', q: PARAMS.get('q') || '', edit: false, basics: false,
   };
-  let DECK, ROWS = [], CARDS = [], EXPECTED = [], COMMANDER, MANA, VALID, COMPLETE, PLAY, COLW = null;
+  let DECK, ROWS = [], CARDS = [], EXPECTED = [], COMMANDER, MANA, VALID, COMPLETE, PLAY, EXPORT, COLW = null;
   const FIT = new WeakMap();
   let gridSize;
   // Until the first load ends the controls marked data-waits are disabled, and Add cards is kept.
@@ -156,7 +156,7 @@
       api(`/api/deck-builder/${DECK_ID}/mana-analysis`), api(`/api/decks/${DECK_ID}/validate`),
       api(`/api/decks/${DECK_ID}/play`),
     ]);
-    DECK = built.deck; CARDS = cards; EXPECTED = expected; MANA = mana; VALID = valid; PLAY = play.link;
+    DECK = built.deck; CARDS = cards; EXPECTED = expected; MANA = mana; VALID = valid; EXPORT = play; PLAY = play.link;
     COMPLETE = expected.length && DECK.state !== 'idea' ? await api(`/api/decks/${DECK_ID}/completeness`) : null;
     ROWS = buildRows(built.plan);
     // A planned line the deck holds no copy of carries only the plan's few facts.
@@ -621,8 +621,13 @@
 
   function importExpected() {
     const f = form('Import Expected Card List', `<label class="label" for="f-expected-list">Paste decklist (one card per line)</label>
-      <textarea class="field" id="f-expected-list" rows="10" placeholder="1 Goblin Bushwhacker (ZEN) 125&#10;6 Mountain (JMP) 62"></textarea><p id="expected-errors" class="bad"></p>`,
+      <textarea class="field" id="f-expected-list" rows="10" placeholder="1 Goblin Bushwhacker (ZEN) 125&#10;6 Mountain (JMP) 62"></textarea>
+      <label class="label" for="f-expected-file">Or choose a deck's CSV or list file</label>
+      <input type="file" class="field" id="f-expected-file" accept=".csv,.txt"><p id="expected-errors" class="bad"></p>`,
       `${CANCEL}<button type="button" class="btn btn-primary" id="btn-import-expected-confirm">Import</button>`);
+    f.q('#f-expected-file').addEventListener('change', act(async e => {
+      f.q('#f-expected-list').value = await e.target.files[0].text();
+    }));
     f.q('#btn-import-expected-confirm').addEventListener('click', async () => {
       const decklist = f.q('#f-expected-list').value.trim();
       if (!decklist) { DD.toast('Paste a decklist first'); return; }
@@ -641,6 +646,17 @@
     const pairs = CARDS.map(c => c.set_code + ':' + c.collector_number);
     await navigator.clipboard.writeText(`${location.origin}/collection?cards=${pairs.join(',')}&view=grid`);
     DD.toast('Copied!');
+  }
+  async function copyList() {
+    await navigator.clipboard.writeText(EXPORT.list);
+    DD.toast('Copied the list');
+  }
+  function downloadCsv() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([EXPORT.csv], { type: 'text/csv' }));
+    a.download = `${DECK.name}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
   }
   async function materialize() {
     const r = await post('/materialize');
@@ -792,7 +808,9 @@
       ...(phone.matches && PLAY ? [{ label: 'Play this deck', href: PLAY, target: '_blank' }] : []),
       ...(phone.matches ? [item('Add cards…', () => addCards()), item(S.edit ? 'Done editing' : 'Edit list', toggleEdit)] : []),
       ...(phone.matches ? ['-'] : []),
-      item('Deck details…', deckDetails), item('Copy a link to these cards', share), item('Import expected list…', importExpected),
+      item('Deck details…', deckDetails), item('Copy a link to these cards', share),
+      ...(EXPORT.list ? [item('Copy list', copyList), item('Download CSV', downloadCsv)] : []),
+      item('Import expected list…', importExpected),
       ...(DECK.state !== 'constructed' ? [item('Build from my collection', materialize)] : []),
       ...(EXPECTED.length ? [item('Add expected cards to the collection…', acquire)] : []),
       item('Bling: better printings I own…', bling), '-',

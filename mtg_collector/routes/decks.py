@@ -307,27 +307,17 @@ def deck_expected_set(get_conn, deck_id: int, data: dict):
             return Json({"error": "Deck not found"}, 404)
 
         if "decklist" in data:
-            # Parse text decklist and resolve to printing_ids
+            # Parse the list or CSV and resolve to printing_ids
             from mtg_collector.db.models import CardRepository, PrintingRepository
-            from mtg_collector.importers.decklist import parse_line
+            from mtg_collector.importers.decklist import parse_expected_list
             card_repo = CardRepository(conn)
             printing_repo = PrintingRepository(conn)
-            lines = data["decklist"].strip().split("\n")
-            cards = []
-            errors = []
-            for i, line in enumerate(lines, 1):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    parsed = parse_line(line, i)
-                except ValueError as e:
-                    errors.append(str(e))
-                    continue
-                name = parsed["Name"]
-                set_code = (parsed.get("Edition") or "").strip().lower() or None
-                cn = parsed.get("Collector Number") or None
-                qty = int(parsed.get("Count", 1))
+            rows, errors = parse_expected_list(data["decklist"])
+            # A plan holds one line a printing and zone; the first row's finish stands.
+            planned = {}
+            for row in rows:
+                i, name, cn = row["line"], row["name"], row["collector_number"]
+                set_code = row["set_code"].lower()
                 # Resolve card: try set+CN first, then name lookup
                 printing_id = None
                 if set_code and cn:
@@ -355,15 +345,28 @@ def deck_expected_set(get_conn, deck_id: int, data: dict):
                 if not printing_id:
                     errors.append(f"Line {i}: card not found: {name}")
                     continue
-                cards.append({
-                    "printing_id": printing_id,
-                    "zone": "mainboard",
-                    "quantity": qty,
+                try:
+                    finish = repo._resolve_finish(printing_id, row["finish"])
+                except ValueError as e:
+                    errors.append(f"Line {i}: {e}")
+                    continue
+                line = planned.setdefault((printing_id, row["zone"]), {
+                    "printing_id": printing_id, "zone": row["zone"],
+                    "quantity": 0, "finish": finish,
                 })
+                line["quantity"] += row["quantity"]
             if errors:
                 return Json({"error": "Some cards could not be resolved",
                                  "details": errors}, 400)
-            count = repo.set_expected_cards(deck_id, cards)
+            count = repo.set_expected_cards(deck_id, list(planned.values()))
+            # The list's commander is the deck's, whichever it recorded before.
+            commanders = {
+                (printing_repo.get(pid).oracle_id, pid)
+                for pid, zone in planned if zone == "commander"}
+            if len(commanders) == 1 and repo.get(deck_id)["format"] == "commander":
+                oracle_id, printing_id = commanders.pop()
+                repo.update(deck_id, {"commander_oracle_id": oracle_id,
+                                      "commander_printing_id": printing_id})
         elif "cards" in data:
             count = repo.set_expected_cards(deck_id, data["cards"])
         else:
