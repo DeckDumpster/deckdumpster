@@ -1089,7 +1089,7 @@ def collection_list(get_conn, params: dict, me: str | None = None):
                 terms = ["card.name" if t == "p.card_name" else f"+{t}" if t.startswith("card.") else t
                          for t in terms]
             values = ["NULL" if v is None else str(v) for v in (constants.get(i) for i in range(len(terms)))]
-            shown = [values[i] if i in constants else t for i, t in enumerate(terms)]
+            keyed = [values[i] if i in constants else t for i, t in enumerate(terms)]
             walked = [(i, t) for i, t in enumerate(terms) if i not in constants]
 
             seek, params_after = "", []
@@ -1107,7 +1107,7 @@ def collection_list(get_conn, params: dict, me: str | None = None):
                     start += 1
                 else:
                     clause, params_after = page_cursor.seek(
-                        shown[start:last + 1], key[start:last + 1], desc)
+                        keyed[start:last + 1], key[start:last + 1], desc)
                     seek = f"AND {clause}"
 
             # The + keeps an index of the order from being walked for named printings.
@@ -1127,7 +1127,7 @@ def collection_list(get_conn, params: dict, me: str | None = None):
             if named or walked[0][1] != price_column or (cursor_token and not desc):
                 floor = floor.replace(price_column, f"+{price_column}")
             body = body.replace("/*SEEK_W*/", f"AND {floor}c.id IS NULL {who}{seek}")
-            keys = ", ".join(f"{e} AS _k{i}" for i, e in enumerate(shown))
+            keys = ", ".join(f"{e} AS _k{i}" for i, e in enumerate(keyed))
             arms.append(
                 f"SELECT {', '.join(columns)}, NULL AS acquired_at, {keys} {body} ORDER BY {ordered} {ends}"
             )
