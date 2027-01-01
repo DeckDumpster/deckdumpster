@@ -11,10 +11,12 @@ from playwright.sync_api import expect
 
 from mtg_collector.db import friends_cards, friends_copy, registry
 from mtg_collector.db.connection import open_connection
+from mtg_collector.db.models import Card, CardRepository, Printing, PrintingRepository
 from mtg_collector.routes import catalog, collection
 from mtg_collector.search.keywords import offered_keywords
 from mtg_collector.tenancy import paths
 from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
+from tests.test_collection_cursor import SORTS
 from tests.test_collection_unowned_page import assert_prices_are_read_last
 from tests.test_friends_cards import (  # noqa: F401 (fixtures)
     open_friends,
@@ -274,6 +276,97 @@ def test_autocomplete_and_help_offer_the_words_only_while_sharing(copied, shared
     assert not {"include", "friend"} & {e["canonical"] for e in offered_keywords()}
 
 
+# --- owned first ----------------------------------------------------------
+
+#: By printing id: 0 the viewer's, 1 held by friends alone, 2 nobody's.
+GROUPS = {"p0": 0, "p1": 0, "p3": 1, "p4": 1, "p5": 1, "p2": 2, "p6": 2, "p7": 2, "p8": 2}
+
+
+@pytest.fixture
+def grouped(held, shared):
+    """`held` with Krenko, which Ann has too, only on order; one more printing
+    that only Ben has and three more that nobody has. Names, prices and mana
+    values of the new ones fall between the others'."""
+    viewer, _, ben = held
+    with contextlib.closing(open_connection(shared, wal=False)) as conn:
+        for n, name, cmc, price in ((5, "Aether Vial", 1, 5.0), (6, "Brainstorm", 1, 7.0),
+                                    (7, "Mox Opal", 0, None), (8, "Wasteland", 0, 3.0)):
+            CardRepository(conn).upsert(Card(
+                oracle_id=f"o{n}", name=name, type_line="Artifact", cmc=cmc))
+            PrintingRepository(conn).upsert(Printing(
+                printing_id=f"p{n}", oracle_id=f"o{n}", set_code="tst",
+                collector_number=str(n + 1), rarity="rare"))
+            conn.execute("UPDATE printings SET price_tcg = ? WHERE printing_id = ?",
+                         (price, f"p{n}"))
+        conn.commit()
+    with tenant(viewer) as c:
+        c.execute("UPDATE collection SET status = 'ordered' WHERE printing_id = 'p1'")
+    with tenant(ben) as c:
+        add_copy(c, "p5")
+    include_unowned(viewer)
+    with materializer():
+        settle()
+    return held
+
+
+def ids(body):
+    return [row["printing_id"] for row in body["rows"]]
+
+
+@pytest.mark.parametrize("walked", [False, True], ids=["sorted", "walked"])
+@pytest.mark.parametrize("q", ["r:rare", "include:friends", "r:rare is:unowned"])
+def test_owned_first_is_yours_then_friends_then_nobodys_in_every_sort(
+        grouped, shared, monkeypatch, q, walked):
+    viewer = grouped[0]
+    if walked:
+        walk(monkeypatch)
+    expected = {p for p, group in GROUPS.items()
+                if not ("unowned" in q and group == 0) and not ("include" in q and group == 2)}
+    for sort in [*SORTS, "added"]:
+        for order in ("asc", "desc"):
+            ask = {"sort": sort, "order": order, "include_unowned": "setting"}
+            mixed = ids(found(viewer, shared, q, **ask))
+            assert set(mixed) == expected
+            ask["owned_first"] = 1
+            whole = ids(found(viewer, shared, q, **ask))
+            # Each group keeps the chosen sort's order.
+            assert whole == sorted(mixed, key=GROUPS.get), (sort, order)
+            by_offset = [p for offset in range(0, len(whole), 2)
+                         for p in ids(found(viewer, shared, q, limit=2, offset=offset, **ask))]
+            assert by_offset == whole, (sort, order)
+            body = found(viewer, shared, q, limit=1, **ask)
+            by_cursor = ids(body)
+            while body["next_cursor"]:
+                body = found(viewer, shared, q, limit=1, cursor=body["next_cursor"], **ask)
+                by_cursor += ids(body)
+            assert by_cursor == whole, (sort, order)
+
+
+@pytest.mark.parametrize("walked", [False, True], ids=["sorted", "walked"])
+def test_owned_first_counts_the_friends_the_mark_counts(grouped, shared, monkeypatch, walked):
+    viewer = grouped[0]
+    if walked:
+        walk(monkeypatch)
+    body = found(viewer, shared, "friend:ann or r:rare", include_unowned="setting", owned_first=1)
+    # Ben's alone are nobody's in a search that names Ann.
+    assert ids(body)[:3] == ["p0", "p1", "p3"]
+    assert [row["printing_id"] for row in body["rows"] if row.get("friends")] == ["p1", "p3"]
+
+
+@pytest.mark.parametrize("q", ["r:rare", "r:rare is:unowned"])
+def test_owned_first_without_friends_sharing_reads_none_of_their_cards(
+        grouped, shared, monkeypatch, q):
+    viewer = grouped[0]
+    monkeypatch.delenv("MTGC_SHARING")
+    statements = []
+    ask = {"sort": "price", "include_unowned": "setting"}
+    mixed = ids(found(viewer, shared, q, **ask))
+    status, body = search(viewer, shared, q, statements, owned_first=1, **ask)
+    assert status == 200, body
+    assert ids(body) == sorted(mixed, key=lambda p: GROUPS[p] != 0)
+    assert not any("friends." in s for s in statements)
+
+
 # --- the plans ------------------------------------------------------------
 
 ORDERS = [("name", "idx_printings_card_name"), ("price", "idx_printings_price_tcg")]
@@ -307,6 +400,31 @@ def test_a_broad_search_with_friends_walks_the_index_of_its_order(
     assert any(index in line for line in plan), (q, plan)
     # Each printing is tried against the friends' copies of it.
     assert any(line.startswith("SEARCH h USING") and "printing=?" in line for line in plan), plan
+
+
+@pytest.mark.parametrize("sort,index", ORDERS)
+@pytest.mark.parametrize("q", ["r:rare", "include:friends", "r:rare is:unowned price>=1"])
+def test_owned_first_walks_the_index_for_friends_cards_and_for_nobodys(
+        copied, shared, monkeypatch, q, sort, index):
+    walk(monkeypatch)
+    viewer = copied[0]
+    include_unowned(viewer)
+    page, plan = plan_of(viewer, shared, q, sort=sort, include_unowned="setting", owned_first=1)
+    assert page.count("c.id IS NULL AND") == 2, page
+    assert sum(index in line for line in plan) == 2, (q, plan)
+
+
+@pytest.mark.parametrize("sort,index", ORDERS)
+def test_owned_first_starts_from_the_printings_of_friends_who_hold_few(
+        copied, shared, monkeypatch, sort, index):
+    monkeypatch.setattr(collection, "WALK_ABOVE", 0)
+    viewer = copied[0]
+    include_unowned(viewer)
+    _, plan = plan_of(viewer, shared, "r:rare", sort=sort, include_unowned="setting",
+                      owned_first=1)
+    # Nobody's are walked; the friends' are looked up by their ids.
+    assert sum(index in line for line in plan) == 1, plan
+    assert any("(printing_id=?)" in line for line in plan), plan
 
 
 @pytest.mark.parametrize("sort,index", ORDERS)

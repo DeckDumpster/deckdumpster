@@ -203,20 +203,35 @@ class CollectionSearch:
             "SELECT DISTINCT printing_id FROM collection WHERE status IN ('owned', 'ordered')")]
         return "p.printing_id IN (SELECT value FROM json_each(?))", [json.dumps(held)], True
 
-    def marks(self, printing_ids: list[str], names: list[str]) -> dict[str, list[dict]]:
-        """{printing_id: [{name, count, free}]} for the friends who hold each
-        printing. `names` are the friend: values the search asks for: where it
-        names people, only they are counted. Empty while sharing is off."""
-        if self.me is None or not sharing_enabled() or not printing_ids:
-            return {}
+    def marked_owners(self, names: list[str]) -> list[str]:
+        """The friends a row's mark counts. `names` are the friend: values the
+        search asks for: where it names people, only they are counted. Nobody
+        while sharing is off, and never one whose cards are still copying."""
+        if self.me is None or not sharing_enabled():
+            return []
         ready = self._ready()
         if names and not any(n.casefold() == "any" for n in names):
             wanted = {self._named(n)["id"] for n in names}
             ready = [p for p in ready if p["id"] in wanted]
-        if not ready:
+        return [p["id"] for p in ready]
+
+    def held_test(self, owners: list[str]) -> str:
+        """"One of `owners` holds printing ``p``", with no values to bind."""
+        return friends_cards.held_test(owners)
+
+    def held_by(self, owners: list[str]) -> tuple[str, list, bool]:
+        """The same as (sql, params, narrow), narrow where the printings are
+        few enough to start from."""
+        return friends_cards.held_clause(self.conn, owners)
+
+    def marks(self, printing_ids: list[str], names: list[str]) -> dict[str, list[dict]]:
+        """{printing_id: [{name, count, free}]} for the friends who hold each
+        printing. Who is counted is `marked_owners(names)`."""
+        owners = self.marked_owners(names) if printing_ids else []
+        if not owners:
             return {}
-        lines = friends_cards.lines(
-            self.conn, printing_ids, [p["id"] for p in ready], friends_cards.Filters())
+        ready = [p for p in self._ready() if p["id"] in owners]
+        lines = friends_cards.lines(self.conn, printing_ids, owners, friends_cards.Filters())
         marks = {}
         for printing_id, under in lines.items():
             held = [
