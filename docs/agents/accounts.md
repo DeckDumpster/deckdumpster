@@ -106,6 +106,15 @@ in the registry's `subject_binding` and a bearer is named from that; its `sub` o
 teaches nothing. Where nothing states groups the registry decides; single-tenant mode refuses.
 `tests/test_mcp_auth.py` is the gate.
 
+## Changes come from the site's own pages
+
+A request that can change something (not GET, HEAD or OPTIONS) and is let in by the session
+cookie or a Cloudflare Access token is a 403 unless `Origin` is the scheme and host of
+`MTGC_OIDC_REDIRECT_URL`, or, with no `Origin`, `Sec-Fetch-Site` is `same-origin`.
+`OidcMiddleware` does this in front of every route, so a route adds nothing, and a route
+that changes something is never a GET. The automation token, bearer tokens and `/auth/*`
+are not checked. A test that signs in sends `Origin`.
+
 ## Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy

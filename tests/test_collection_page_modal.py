@@ -1660,7 +1660,8 @@ def test_share_links_the_selected_printings_and_want_adds_only_the_unwanted(page
     _more(page, "Select cards")
     page.locator("[data-selall]").check()
 
-    with page.expect_request("**/api/shorten?*") as shortened:
+    with page.expect_request(
+            lambda r: r.method == "POST" and "/api/shorten?" in r.url) as shortened:
         page.locator("#sel-share-btn").click()
     expect(page.locator("#sel-share-result a")).to_have_attribute("href", "https://s.test/abc")
     url = parse_qs(urlparse(shortened.value.url).query)["url"][0]

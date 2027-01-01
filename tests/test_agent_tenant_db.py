@@ -41,7 +41,7 @@ def stored_images(tmp_path, monkeypatch):
 def test_the_process_route_queries_the_requesting_tenants_file(world, who):
     image_id = add_image(world.dbs[who], "a.jpg")
 
-    reply = world.request(who, "GET", f"/api/ingest2/process/{image_id}")
+    reply = world.request(who, "POST", f"/api/ingest2/process/{image_id}")
 
     assert "event: error" not in reply.text
     assert world.claude.tool_results == [f"{who.upper()}-ONLY"]
@@ -107,7 +107,7 @@ def test_single_tenant_mode_queries_mtgc_db(world, monkeypatch):
     app = create_app(None, world.home / "static", str(world.legacy))
 
     with TestClient(app) as client:
-        reply = client.get(f"/api/ingest2/process/{image_id}")
+        reply = client.post(f"/api/ingest2/process/{image_id}")
 
     assert "event: error" not in reply.text, reply.text
     assert world.claude.tool_results == ["LEGACY-ONLY"]

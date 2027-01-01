@@ -32,6 +32,10 @@ separated). A machine bearer reaches /health and nothing else, unless the tenant
 binds its client to a tenant (``mtg tenant machine add``): then it may also GET ``/api/*`` as
 that tenant, and every other method is refused.
 
+A request that can change something (not GET, HEAD or OPTIONS) and is let in by the session
+cookie or a Cloudflare Access token must come from this site's own origin, the scheme and
+host of ``MTGC_OIDC_REDIRECT_URL``, or is a 403.
+
 With ``MTGC_MCP_RESOURCE`` set, a Pocket ID access token for that resource is a bearer
 on ``/mcp`` (which then takes nothing else of a person's) and on ``/api/*``. Pages stay
 cookie-only.
@@ -292,6 +296,18 @@ class Oidc:
             raise PermissionError("id_token has no subject")
         return claims
 
+    def own_origin(self, request: Request) -> bool:
+        """True when the browser says this site's own page sent the request.
+
+        ``Origin`` decides; ``Sec-Fetch-Site`` is read only where there is none. The
+        request's ``Host`` is never consulted.
+        """
+        origin = request.headers.get("origin")
+        if origin is None:
+            return request.headers.get("sec-fetch-site") == "same-origin"
+        site = urllib.parse.urlsplit(self.cfg.redirect_url)
+        return origin == f"{site.scheme}://{site.netloc}".lower()
+
     # -- session ------------------------------------------------------------------
     def session(self, request: Request) -> dict | None:
         raw = request.cookies.get(SESSION_COOKIE)
@@ -464,6 +480,9 @@ class Oidc:
 class OidcMiddleware:
     """Outermost ASGI layer: every human path needs a session in the required group.
 
+    A changing request let in by a cookie or an Access token must also come from this
+    site (``Oidc.own_origin``). That is checked here, in front of every route.
+
     Browser navigations are sent to /auth/login; in-page requests (fetch/XHR) get a 401 the page turns into that redirect. A user
     signed in outside the group gets the 403 page. Public probes and automation
     (bearer token) pass. With a resource server configured, ``/mcp`` is judged by the
@@ -548,11 +567,19 @@ class OidcMiddleware:
             if path.startswith("/api/") and scheme == "bearer":
                 await self._bearer(authorization, scope, receive, send)
                 return
-        if self.also_accepts is not None and await asyncio.to_thread(self.also_accepts, scope):
+        carried = (self.also_accepts is not None
+                   and await asyncio.to_thread(self.also_accepts, scope))
+        user = None if carried else self.oidc.session(request)
+        signed_in = user is not None and self.oidc.cfg.required_group in user["groups"]
+        if ((carried or signed_in) and scope["method"] not in ("GET", "HEAD", "OPTIONS")
+                and not self.oidc.own_origin(request)):
+            await _refusal(403, "a change must come from this site's own pages")(
+                scope, receive, send)
+            return
+        if carried:
             await self.app(scope, receive, send)
             return
-        user = self.oidc.session(request)
-        if user is not None and self.oidc.cfg.required_group in user["groups"]:
+        if signed_in:
             renewed = self.oidc.renewal(user)
             if renewed is None:
                 await self.app(scope, receive, send)

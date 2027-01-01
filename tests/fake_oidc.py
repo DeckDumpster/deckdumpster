@@ -5,7 +5,8 @@ code is what runs. ``grant(...)`` registers the claims a code will exchange for;
 ``access_token(...)`` mints an API access token and ``rotate()`` publishes a new
 signing key. ``/userinfo`` behaves as Pocket ID's: a token audienced to anything but
 the client itself, such as an API resource, is refused with 403 ``access_denied``;
-for the rest, ``userinfo[token]`` is the answer.
+for the rest, ``userinfo[token]`` is the answer. ``/authorize`` signs a browser in as
+``person``, when a test names one.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ class FakeProvider:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.kid = KID
         self.codes: dict[str, dict] = {}
+        self.person: dict | None = None
         self.userinfo: dict[str, dict] = {}
         self.refresh: dict[str, dict] = {}
         self.refreshes = 0
@@ -54,6 +56,13 @@ class FakeProvider:
                                 "userinfo_endpoint": owner.issuer + "/userinfo",
                                 "client_id_metadata_document_supported": True,
                                 "code_challenge_methods_supported": ["S256"]})
+                elif self.path.startswith("/authorize?") and owner.person is not None:
+                    asked = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                    owner.grant("browser", nonce=asked["nonce"], **owner.person)
+                    back = urllib.parse.urlencode({"code": "browser", "state": asked["state"]})
+                    self.send_response(303)
+                    self.send_header("Location", f"{asked['redirect_uri']}?{back}")
+                    self.end_headers()
                 elif self.path == "/userinfo":
                     owner.userinfo_fetches += 1
                     token = self.headers.get("Authorization", "").removeprefix("Bearer ")

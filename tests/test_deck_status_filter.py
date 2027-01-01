@@ -14,9 +14,7 @@ from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
-from starlette.testclient import TestClient
 
-from mtg_collector.asgi_app import create_app
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import match_page_route
 from mtg_collector.db.models import (
@@ -26,7 +24,7 @@ from mtg_collector.db.models import (
     DeckRepository,
 )
 from mtg_collector.db.schema import init_db
-from tests.direct_call import request
+from tests.direct_call import client, request
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -821,8 +819,7 @@ PHONE = {"width": 390, "height": 844}
 
 def _request(db_path, method, target, body=b""):
     """(status, body) of one request to the app."""
-    client = TestClient(create_app(None, STATIC, db_path))
-    response = client.request(method, target, content=body,
+    response = client(db_path).request(method, target, content=body,
                               headers={"Content-Type": "application/json"})
     return response.status_code, response.content
 

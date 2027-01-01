@@ -98,7 +98,7 @@ def create_router(db_path: str) -> APIRouter:
         tenant_id = request_tenant_id()
         return await respond_to_body(request, lambda data: put_name(tenant_id, data))
 
-    @router.get("/api/shorten")
+    @router.post("/api/shorten")
     def short(request: Request):
         return respond(request, shorten(params(request)))
 
