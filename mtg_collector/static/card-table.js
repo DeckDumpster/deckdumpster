@@ -7,8 +7,7 @@
    A row has the search_cards shape, normalised: i (its index, for data-i), name, type_line, layout,
    mana_cost, cmc, set (upper case), set_code (lower), cn, rarity, image_uri, tcg, ck, ck_url,
    qty, owned. A qty above one is drawn over the row's art, as the grid draws it (not on a row
-   with owned: false or basicsRow). A row with friends: [{name, count, free}] is labelled with
-   them; one with noPick gets no checkbox. A row with an image shows its card under a hovering pointer; peek: false on a row
+   with owned: false or basicsRow). A row with noPick gets no checkbox. A row with an image shows its card under a hovering pointer; peek: false on a row
    that is not one card.
 
    DD.ctable.mount(host, options) draws the table into host and sorts it when a header is
@@ -47,11 +46,9 @@
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');
     const name = o.href ? `<a class="nm" href="${esc(o.href(c))}">${faces}</a>` : `<span class="nm">${faces}</span>`;
     const note = o.note?.(c);
-    // A compact row has no second line, so its label is beside the name at every width.
-    const friends = c.friends ? DD.friendsBadge(c.friends) : '';
     return `${lead}<span class="txt">
-      <span class="line1">${name}${DD.nameEnd(c)}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}${friends ? `<span class="fr${o.compact ? '' : ' fr-wide'}">${friends}</span>` : ''}${note && o.compact ? `<span class="note">${esc(note)}</span>` : ''}</span>
-      <span class="under u-phone">${friends && !o.compact ? friends + ' ' : ''}${o.phoneLine ? o.phoneLine(c) : esc(DD.listType(c))}</span>${unders}${note && !o.compact ? `<span class="under note">${esc(note)}</span>` : ''}</span>`;
+      <span class="line1">${name}${DD.nameEnd(c)}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}${note && o.compact ? `<span class="note">${esc(note)}</span>` : ''}</span>
+      <span class="under u-phone">${o.phoneLine ? o.phoneLine(c) : esc(DD.listType(c))}</span>${unders}${note && !o.compact ? `<span class="under note">${esc(note)}</span>` : ''}</span>`;
   }
 
   // The columns every list has. w is the width in the grid; r: right-aligned; sort: the sort key
