@@ -177,6 +177,14 @@ def _held(owners: str, filters: Filters, source: str) -> tuple[str, list]:
     return sql, [owners, *params, *([filters.min_free] if group else [])]
 
 
+def held_test(owners: list[str]) -> str:
+    """"Some owner holds printing ``p``", written out: for a sort term, which is
+    repeated through a statement and can bind nothing."""
+    listed = ", ".join(f"'{paths.validate_database_id(o)}'" for o in owners)
+    return (f"EXISTS (SELECT 1 FROM {COPIES}collection h"
+            f" WHERE h.printing = p.printing_id AND +h.owner IN ({listed}))")
+
+
 def held_printings(conn, owners: list[str]) -> list[str] | None:
     """The printings `owners` hold, or None where their copies are too many to
     start a search from."""
