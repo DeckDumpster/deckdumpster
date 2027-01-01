@@ -118,7 +118,10 @@ are not checked. A test that signs in sends `Origin`.
 ## What the virtual table's page may read
 
 `GET /api/play/decks` and `GET /api/play/decks/{id}` answer the person's own decks to a
-page at `MTGC_TABLE_URL`. `table_access.py` is the only place a response names another
+page at `MTGC_TABLE_URL`. Each deck in both carries `half`: true for a half-deck, one
+shuffled together with another before it is played, which is a deck of format `jumpstart`
+or a precon whose `origin_theme` starts with `Beginner Box`, however many cards it has
+(`is_half`, `services/deck_text.py`). `table_access.py` is the only place a response names another
 origin as allowed to read it, and only on those two paths; nothing is added for any other.
 Signed out they answer 401, never the redirect to sign-in. `tests/test_table_decks.py` is
 the gate.
