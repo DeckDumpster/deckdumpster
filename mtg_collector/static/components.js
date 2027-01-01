@@ -121,7 +121,7 @@ const DD = (() => {
     return self;
   }
 
-  // ── Menu. An item is '-', {heading} or {label, href | onSelect, danger, checked, current}.
+  // ── Menu. An item is '-', {heading} or {label, href | onSelect, target, danger, checked, current}.
   function menuList(items, close) {
     const list = el('div', 'menu-list');
     list.setAttribute('role', 'menu');
@@ -140,6 +140,7 @@ const DD = (() => {
       if (item.current) node.setAttribute('aria-current', 'page');
       if (item.href) node.href = item.href;
       else node.type = 'button';
+      if (item.target) { node.target = item.target; node.rel = 'noopener'; }
       node.addEventListener('click', () => { close(); item.onSelect?.(); });
       list.append(node);
     }

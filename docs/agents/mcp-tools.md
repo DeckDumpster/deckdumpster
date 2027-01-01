@@ -8,7 +8,7 @@ stateless, one JSON reply per POST; GET is a 405. Each tool group is a module of
 `mtg_collector/mcp_tools/` exporting its `TOOLS`; `mcp_server.py` holds what groups share and
 refuses two tools of one name. A new tool edits only its group's module and that group's test
 file, whose `EXPECTED_TOOLS` names it. No tool module holds SQL: a tool calls what an `/api`
-route calls, or a repository method. A constructed deck's lines are its `deck_cards` copies
+route calls, or a repository method. `play_deck` and `GET /api/decks/<id>/play` share `services/deck_text.py`. A constructed deck's lines are its `deck_cards` copies
 (one per printing, finish and zone), any other deck's are its expected cards; `set_deck_lines`
 assigns copies (`DeckRepository.assign_copies`, keeping the ones still named), writes no
 expected cards, and rolls back if any line is short; `swap_deck_copy` (`DeckRepository.swap_copy`) exchanges one held copy for another of the same card in one transaction, giving the other constructed deck that held it the out copy. A session manager serves one

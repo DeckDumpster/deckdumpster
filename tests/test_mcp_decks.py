@@ -28,7 +28,7 @@ EXPECTED_TOOLS = {
     "add_deck_card", "add_deck_copies", "remove_deck_copies", "move_deck_copies",
     "move_deck_line", "release_deck",
     "delete_deck",
-    "validate_deck", "list_groups", "get_group", "create_group", "update_group", "delete_group",
+    "validate_deck", "play_deck", "list_groups", "get_group", "create_group", "update_group", "delete_group",
 }
 
 
@@ -49,6 +49,21 @@ def test_a_started_commander_deck_plans_its_commander(world):
     assert [(line["zone"], line["qty"]) for line in lines] == [("commander", 1)]
 
 
+def test_play_deck_gives_the_list_and_a_link_only_when_the_site_names_a_table(world, monkeypatch):
+    deck = world.deck()
+    world.plan(deck, world.one)
+
+    monkeypatch.delenv("MTGC_TABLE_URL", raising=False)
+    unset = world.ok("play_deck", id=deck)
+    assert unset["list"].startswith(f"Deck\n1 {world.one['name']} (")
+    assert unset["link"] is None
+
+    monkeypatch.setenv("MTGC_TABLE_URL", "https://table.test/")
+    linked = world.ok("play_deck", id=deck)
+    assert linked["list"] == unset["list"]
+    assert linked["link"].startswith("https://table.test/deck#name=")
+
+
 @pytest.mark.parametrize("arguments,message", [
     ({"name": ""}, "name is required"),
     ({"name": "x", "deck_group": "nope"}, "does not exist"),
@@ -60,6 +75,7 @@ def test_create_deck_refusals_create_nothing(world, arguments, message):
 
 @pytest.mark.parametrize("name,extra", [
     ("get_deck", {}), ("release_deck", {}), ("delete_deck", {}), ("validate_deck", {}),
+    ("play_deck", {}),
     ("set_deck_lines", {"lines": []}), ("update_deck", {"name": "x"}),
     ("swap_deck_copy", {"out_copy_id": 1, "in_copy_id": 2}),
 ])
@@ -69,6 +85,7 @@ def test_an_unknown_deck_is_refused(world, name, extra):
 
 @pytest.mark.parametrize("name,extra", [
     ("get_deck", {}), ("release_deck", {}), ("delete_deck", {}), ("validate_deck", {}),
+    ("play_deck", {}),
     ("set_deck_lines", {"lines": []}), ("update_deck", {"name": "x"}),
     ("swap_deck_copy", {"out_copy_id": 1, "in_copy_id": 2}),
 ])
