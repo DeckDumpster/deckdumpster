@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 from mtg_collector.db import friends_cards, friends_copy, registry
 from mtg_collector.db.connection import open_connection
 from mtg_collector.db.models import Card, CardRepository, Printing, PrintingRepository
+from mtg_collector.db.schema import refresh_latest_prices
 from mtg_collector.routes import catalog, collection
 from mtg_collector.search.keywords import offered_keywords
 from mtg_collector.tenancy import paths
@@ -289,15 +290,22 @@ def grouped(held, shared):
     values of the new ones fall between the others'."""
     viewer, _, ben = held
     with contextlib.closing(open_connection(shared, wal=False)) as conn:
-        for n, name, cmc, price in ((5, "Aether Vial", 1, 5.0), (6, "Brainstorm", 1, 7.0),
-                                    (7, "Mox Opal", 0, None), (8, "Wasteland", 0, 3.0)):
+        for n, name, cmc in ((5, "Aether Vial", 1), (6, "Brainstorm", 1),
+                             (7, "Mox Opal", 0), (8, "Wasteland", 0)):
             CardRepository(conn).upsert(Card(
                 oracle_id=f"o{n}", name=name, type_line="Artifact", cmc=cmc))
             PrintingRepository(conn).upsert(Printing(
                 printing_id=f"p{n}", oracle_id=f"o{n}", set_code="tst",
                 collector_number=str(n + 1), rarity="rare"))
-            conn.execute("UPDATE printings SET price_tcg = ? WHERE printing_id = ?",
-                         (price, f"p{n}"))
+        # Loaded as the nightly loads them, so a printing's own price is the looked-up one.
+        for number, tcg in enumerate((4.0, 6.0, 1.0, 8.0, 2.0, 5.0, 7.0, None, 3.0), 1):
+            for source, price in (("tcgplayer", tcg), ("cardkingdom", tcg and 10 - tcg)):
+                if price is not None:
+                    conn.execute(
+                        "INSERT INTO prices (set_code, collector_number, source, price_type,"
+                        " price, observed_at) VALUES ('tst', ?, ?, 'normal', ?, '2026-01-01')",
+                        (str(number), source, price))
+        refresh_latest_prices(conn)
         conn.commit()
     with tenant(viewer) as c:
         c.execute("UPDATE collection SET status = 'ordered' WHERE printing_id = 'p1'")
