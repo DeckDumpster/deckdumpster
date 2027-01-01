@@ -66,7 +66,7 @@ def site(tmp_path, monkeypatch, provider):
     with closing(registry.open_registry()) as reg:
         mine = registry.create_tenant(reg, "me@example.org")
         registry.create_tenant(reg, "b@x.org")
-        registry.set_name(reg, mine, "Goblin Fan")
+        registry.set_name(reg, mine, "Goblin-Fan")
     world = World(str(paths.tenant_db_file(mine)))
     _stock(world)
     _more_decks(world)
@@ -96,7 +96,7 @@ def _ask(client, path, origin, who=None):
 def test_the_decks_with_cards_by_name_and_one_deck_as_play_sends_it(site, provider):
     _, me = _session(site, provider)
 
-    assert site.get(LISTING, headers=me).json() == {"player": "Goblin Fan", "decks": [
+    assert site.get(LISTING, headers=me).json() == {"player": "Goblin-Fan", "decks": [
         {"id": 3, "name": "angels", "commander": None, "cards": 2},
         {"id": 1, "name": "Goblins", "commander": "Zzz Chief", "cards": 4}]}
     sent = site.get("/api/decks/1/play", headers=me).json()["list"]
