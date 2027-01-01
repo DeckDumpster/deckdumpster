@@ -169,6 +169,9 @@ def test_cis_login_is_private_to_the_run_and_removed_with_it(rig, tmp_path):
     uv = bin_dir / "uv"
     uv.write_text('#!/usr/bin/env bash\ncat "${REGISTRY_AUTH_FILE:-/dev/null}" >> "$UV_LOG"\n')
     uv.chmod(0o755)
+    ruff = bin_dir / "ruff"
+    ruff.write_text("#!/usr/bin/env bash\nexit 0\n")
+    ruff.chmod(0o755)
     login_log, uv_log = tmp_path / "login.log", tmp_path / "uv.log"
 
     result = run(

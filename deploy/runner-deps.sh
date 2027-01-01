@@ -246,20 +246,28 @@ check_materializer() {
     return 1
 }
 
-install_materializer() {
-    if [ -n "${SUDO_USER:-}" ]; then
-        printf 'runner-deps: run as the CI user, not through sudo, to install the materializer\n' >&2
-        return 1
-    fi
-    nix_flakes profile remove materializer >/dev/null 2>&1
-    note "building dumpster-kit-materializer $(materializer_pin) from flake.nix"
-    nix_flakes profile install "${REPO_DIR}#materializer"
+# Ruff, which deploy/ci.sh's lint tier runs; flake.nix packages the wheel
+# uv.lock locks, so CI and the dev shell run the same binary.
+ruff_pin() {
+    awk '$0 == "name = \"ruff\"" {f=1; next} f && /^version = "/ {gsub(/"/, "", $3); print $3; exit}' "$REPO_DIR/uv.lock"
 }
 
-install_mcp_conformance() {
+check_ruff() {
+    local pin bin
+    pin="$(ruff_pin)"
+    bin="$(command -v ruff 2>/dev/null)"
+    case "$(readlink -f "${bin:-/nonexistent}")" in
+        *"-ruff-${pin}/bin/ruff") [ -n "$pin" ] && { note "ruff $pin"; return 0; } ;;
+    esac
+    lack "ruff ${pin}" "deploy/ci.sh's lint tier runs flake.nix's ruff"
+    return 1
+}
+
+install_flake_pkg() {
+    local attr="$1" label="$2"
     # The profile belongs to whoever runs CI; under sudo it would be root's.
     if [ -n "${SUDO_USER:-}" ]; then
-        printf 'runner-deps: run as the CI user, not through sudo, to install mcp-conformance\n' >&2
+        printf 'runner-deps: run as the CI user, not through sudo, to install %s\n' "$label" >&2
         return 1
     fi
     if ! PATH="$PATH:$NIX_BIN_DIR" command -v nix >/dev/null 2>&1; then
@@ -268,9 +276,9 @@ install_mcp_conformance() {
     fi
     # `profile install` refuses a second package of the same name, so an older
     # pin is removed first; removing one that is not there only says so.
-    nix_flakes profile remove mcp-conformance >/dev/null 2>&1
-    note "building mcp-conformance $(mcp_conformance_pin) from flake.nix"
-    nix_flakes profile install "${REPO_DIR}#mcp-conformance"
+    nix_flakes profile remove "$attr" >/dev/null 2>&1
+    note "building $label from flake.nix"
+    nix_flakes profile install "${REPO_DIR}#${attr}"
 }
 
 nix_path
@@ -281,6 +289,7 @@ run_checks() {
     check_chromium_libs
     check_mcp_conformance
     check_materializer
+    check_ruff
 }
 
 if [ "$MODE" = check ]; then
@@ -318,8 +327,9 @@ if command -v loginctl >/dev/null 2>&1 \
     $SUDO loginctl enable-linger "$RUNUSER" || true
 fi
 
-check_mcp_conformance >/dev/null 2>&1 || install_mcp_conformance
-check_materializer >/dev/null 2>&1 || install_materializer
+check_mcp_conformance >/dev/null 2>&1 || install_flake_pkg mcp-conformance "mcp-conformance $(mcp_conformance_pin)"
+check_materializer >/dev/null 2>&1 || install_flake_pkg materializer "dumpster-kit-materializer $(materializer_pin)"
+check_ruff >/dev/null 2>&1 || install_flake_pkg ruff "ruff $(ruff_pin)"
 
 # Re-check and report. The installer exits non-zero when something it tried to
 # install is still absent, so a partial install is a failure here rather than a
