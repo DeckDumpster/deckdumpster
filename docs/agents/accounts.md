@@ -115,6 +115,14 @@ cookie or a Cloudflare Access token is a 403 unless `Origin` is the scheme and h
 that changes something is never a GET. The automation token, bearer tokens and `/auth/*`
 are not checked. A test that signs in sends `Origin`.
 
+## What the virtual table's page may read
+
+`GET /api/play/decks` and `GET /api/play/decks/{id}` answer the person's own decks to a
+page at `MTGC_TABLE_URL`. `table_access.py` is the only place a response names another
+origin as allowed to read it, and only on those two paths; nothing is added for any other.
+Signed out they answer 401, never the redirect to sign-in. `tests/test_table_decks.py` is
+the gate.
+
 ## Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy
