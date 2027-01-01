@@ -18,7 +18,7 @@ from mtg_collector.db.models import (
     DeckRepository,
     PrintingRepository,
 )
-from mtg_collector.importers.decklist import DECK_CSV_HEADERS, ZONEZONE_HEADINGS
+from mtg_collector.importers.decklist import DECK_CSV_HEADERS, ZONE_HEADINGS
 
 #: The virtual table's address, one for the whole site. Unset: there is no link.
 ENV_TABLE_URL = "MTGC_TABLE_URL"
