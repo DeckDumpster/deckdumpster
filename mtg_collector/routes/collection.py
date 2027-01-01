@@ -300,7 +300,8 @@ def collection_list(get_conn, params: dict, me: str | None = None):
     `include_unowned=setting` (the Collection page) applies the person's
     "include cards I don't own" setting: a search about cards also returns one
     row for each matching printing they have no owned or ordered copy of, and
-    `owned_first=1` puts the owned rows ahead of the others.
+    `owned_first=1` puts the owned rows ahead of the others, and of those the
+    ones a friend holds ahead of the ones nobody does.
 
     `me` is the account database_id, for friends' cards (include:friends,
     friend:). Either word searches the person's own cards and their friends'
@@ -510,10 +511,15 @@ def collection_list(get_conn, params: dict, me: str | None = None):
     else:
         order_dir = "ASC"
 
-    owned_first = bool(
-        (preferred or friend_search) and (mixed or include_unowned) and not requires_unowned
+    grouping = bool(
+        (preferred or friend_search) and (mixed or include_unowned)
         and params.get("owned_first", [""])[0] == "1"
     )
+    # The friends whose holdings make the group between the person's and nobody's:
+    # the ones a row's mark counts.
+    friend_group = shown.marked_owners(compiled.shown_friends) if grouping else []
+    # Where no row is the person's, only a friend's holding can part them.
+    owned_first = grouping and (not requires_unowned or bool(friend_group))
 
     sorting_by_name = sort_col == _NAME
     # The ORDER BY terms of the template that ran, in order, without their
@@ -541,10 +547,17 @@ def collection_list(get_conn, params: dict, me: str | None = None):
             terms.append(f"{name_col} {order_dir}")
         terms.extend(f"{col} {order_dir}" for col in identity_cols)
         if owned_first:
-            # Every term runs in one direction, so the test turns with it to
-            # keep the owned rows ahead.
-            test = ">" if order_dir == "DESC" else "="
-            terms.insert(0, f"(SUM(COALESCE({_HELD}, 0)) {test} 0) {order_dir}")
+            # Every term runs in one direction, so the group term turns with it
+            # to keep the owned rows ahead.
+            mine = f"SUM(COALESCE({_HELD}, 0))"
+            if friend_group:
+                first, last = (2, 0) if order_dir == "DESC" else (0, 2)
+                of_mine = "" if requires_unowned else f" WHEN {mine} > 0 THEN {first}"
+                group = (f"(CASE{of_mine} WHEN {shown.held_test(friend_group)} THEN 1"
+                         f" ELSE {last} END)")
+            else:
+                group = f"({mine} {'>' if order_dir == 'DESC' else '='} 0)"
+            terms.insert(0, f"{group} {order_dir}")
         order_exprs[:] = [t.rsplit(" ", 1)[0] for t in terms]
         return "ORDER BY " + ", ".join(terms)
 
@@ -950,13 +963,21 @@ def collection_list(get_conn, params: dict, me: str | None = None):
     key_exprs = [agg_qty_sql if e == "qty" else e for e in order_exprs]
     fp = page_cursor.fingerprint(
         {k: v for k, v in sorted(params.items()) if k not in ("limit", "offset", "known_total", "cursor")},
-        template, key_exprs, order_dir,
+        # Which friends are counted can change between pages, and does not
+        # refuse the cursor.
+        template, ["<group>", *key_exprs[1:]] if friend_group else key_exprs, order_dir,
     )
     # A card nobody owns has no date, condition, quantity, place or status: when
     # the search requires that, such a sort term ties every row and is left out.
-    constant = int(requires_unowned and sort_col in (
-        "c.acquired_at", "c.condition", "qty", _LOCATION, _STATUS))
-    run_exprs = key_exprs[constant:]
+    constant = requires_unowned and sort_col in (
+        "c.acquired_at", "c.condition", "qty", _LOCATION, _STATUS)
+
+    def _varying(terms: list) -> list:
+        """`terms` without that one, which is behind the group term if any."""
+        at = int(owned_first)
+        return terms[:at] + terms[at + 1:] if constant else terms
+
+    run_exprs = _varying(key_exprs)
     seek_sql, seek_params = "", []
     seek_in_having = False
     if cursor_token:
@@ -966,12 +987,13 @@ def collection_list(get_conn, params: dict, me: str | None = None):
             conn.close()
             return Json({"error": str(e)}, 400)
         offset = 0
-        seek_sql, seek_params = page_cursor.seek(run_exprs, key[constant:], order_dir == "DESC")
+        seek_sql, seek_params = page_cursor.seek(run_exprs, _varying(key), order_dir == "DESC")
         # qty, the acquired_at, the holder and the status of a group are
         # properties of the group, not of a row, so a WHERE cannot see them;
         # HAVING can.
-        seek_in_having = grouped and not constant and (owned_first or sort_col in (
-            "qty", "c.acquired_at", _LOCATION, _STATUS))
+        seek_in_having = grouped and not constant and (
+            (owned_first and not requires_unowned)
+            or sort_col in ("qty", "c.acquired_at", _LOCATION, _STATUS))
 
     def _seek(body: str) -> str:
         body = body.replace("/*SEEK_W*/", "" if seek_in_having or not seek_sql else f"AND {seek_sql}")
@@ -1034,67 +1056,82 @@ def collection_list(get_conn, params: dict, me: str | None = None):
             arm_params += [*sql_params, *seek_params]
         columns += [f"NULL AS {name}" for name in identity[1:]]
 
-        # With no copy, a term about one is the same on every row, and the price
-        # is the printing's own.
-        same_as_all = {agg_qty_sql: 0}
-        if owned_first:
-            same_as_all[key_exprs[0]] = 0 if desc else 1
-        terms, constants = [], {}
-        for i, expr in enumerate(key_exprs):
-            if expr in same_as_all:
-                constants[i] = same_as_all[expr]
-            elif _OF_A_COPY.search(expr):
-                constants[i] = None
-            expr = expr.replace(_TCG_PRICE_SQL, "p.price_tcg").replace(_CK_PRICE_SQL, "p.price_ck")
-            terms.append(expr)
-        # An order by something of the card's is an index on the cards.
-        from_cards = any(t.startswith("card.") for i, t in enumerate(terms) if i not in constants)
-        if from_cards:
-            # The + names the walk's own indexes (db/schema.py).
-            terms = ["card.name" if t == "p.card_name" else f"+{t}" if t.startswith("card.") else t
-                     for t in terms]
-        values = ["NULL" if v is None else str(v) for v in (constants.get(i) for i in range(len(terms)))]
-        shown = [values[i] if i in constants else t for i, t in enumerate(terms)]
-        walked = [(i, t) for i, t in enumerate(terms) if i not in constants]
+        # The rows with no copy, in the parts the group term splits them into:
+        # (its value, who holds them, that clause's values, whether it names
+        # the printings). A part that names them starts from them.
+        if friend_group:
+            held_sql, held_params, named = shown.held_by(friend_group)
+            parts = [
+                (1, f"AND {held_sql} ", held_params, named),
+                (0 if desc else 2, f"AND NOT {held_sql} ", held_params, False),
+            ]
+        else:
+            parts = [(0 if desc else 1, "", [], False)]
+        for group, who, who_params, named in parts:
+            # With no copy, a term about one is the same on every row, and the
+            # price is the printing's own.
+            same_as_all = {agg_qty_sql: 0}
+            if owned_first:
+                same_as_all[key_exprs[0]] = group
+            terms, constants = [], {}
+            for i, expr in enumerate(key_exprs):
+                if expr in same_as_all:
+                    constants[i] = same_as_all[expr]
+                elif _OF_A_COPY.search(expr):
+                    constants[i] = None
+                expr = expr.replace(_TCG_PRICE_SQL, "p.price_tcg").replace(_CK_PRICE_SQL, "p.price_ck")
+                terms.append(expr)
+            # An order by something of the card's is an index on the cards.
+            from_cards = not named and any(
+                t.startswith("card.") for i, t in enumerate(terms) if i not in constants)
+            if from_cards:
+                # The + names the walk's own indexes (db/schema.py).
+                terms = ["card.name" if t == "p.card_name" else f"+{t}" if t.startswith("card.") else t
+                         for t in terms]
+            values = ["NULL" if v is None else str(v) for v in (constants.get(i) for i in range(len(terms)))]
+            keyed = [values[i] if i in constants else t for i, t in enumerate(terms)]
+            walked = [(i, t) for i, t in enumerate(terms) if i not in constants]
 
-        seek, params_after = "", []
-        if cursor_token:
-            # p.printing_id names a row with no copy, so nothing after it counts.
-            last = terms.index("p.printing_id")
-            start = 0
-            while start in constants:
-                seen = (key[start] is not None, key[start])
-                mine = (constants[start] is not None, constants[start])
-                if mine != seen:
-                    # Every such row is on one side of the cursor.
-                    seek = "" if (mine < seen) == desc else "AND 0"
-                    break
-                start += 1
-            else:
-                clause, params_after = page_cursor.seek(
-                    shown[start:last + 1], key[start:last + 1], desc)
-                seek = f"AND {clause}"
+            seek, params_after = "", []
+            if cursor_token:
+                # p.printing_id names a row with no copy, so nothing after it counts.
+                last = terms.index("p.printing_id")
+                start = 0
+                while start in constants:
+                    seen = (key[start] is not None, key[start])
+                    mine = (constants[start] is not None, constants[start])
+                    if mine != seen:
+                        # Every such row is on one side of the cursor.
+                        seek = "" if (mine < seen) == desc else "AND 0"
+                        break
+                    start += 1
+                else:
+                    clause, params_after = page_cursor.seek(
+                        keyed[start:last + 1], key[start:last + 1], desc)
+                    seek = f"AND {clause}"
 
-        ordered = ", ".join(f"{t} {order_dir}" for _, t in walked)
-        body = _body(
-            _build_extra_joins(enrich="none"),
-            group_by=f"GROUP BY {', '.join(t for _, t in walked)}" if needs_wishlist_join else "",
-            drive="cards" if from_cards else "printings",
-        )
-        # A bare word's printings are tested as they come, not looked up first.
-        body = body.replace("p.printing_id IN (SELECT", "+p.printing_id IN (SELECT")
-        # The price floor starts the walk of that price's own index, and is
-        # only tested on any other. Going up, a cursor's bound is the nearer
-        # start.
-        floor = floor_sql
-        if walked[0][1] != price_column or (cursor_token and not desc):
-            floor = floor.replace(price_column, f"+{price_column}")
-        body = body.replace("/*SEEK_W*/", f"AND {floor}c.id IS NULL {seek}")
-        keys = ", ".join(f"{e} AS _k{i}" for i, e in enumerate(shown))
-        arms.append(
-            f"SELECT {', '.join(columns)}, NULL AS acquired_at, {keys} {body} ORDER BY {ordered} {ends}"
-        )
-        arm_params += [*sql_params, *floor_params, *params_after]
+            # The + keeps an index of the order from being walked for named printings.
+            index = "+" if named else ""
+            ordered = ", ".join(f"{index}{t} {order_dir}" for _, t in walked)
+            body = _body(
+                _build_extra_joins(enrich="none"),
+                group_by=f"GROUP BY {', '.join(t for _, t in walked)}" if needs_wishlist_join else "",
+                drive="cards" if from_cards else "printings",
+            )
+            # A bare word's printings are tested as they come, not looked up first.
+            body = body.replace("p.printing_id IN (SELECT", "+p.printing_id IN (SELECT")
+            # The price floor starts the walk of that price's own index, and is
+            # only tested on any other. Going up, a cursor's bound is the nearer
+            # start.
+            floor = floor_sql
+            if named or walked[0][1] != price_column or (cursor_token and not desc):
+                floor = floor.replace(price_column, f"+{price_column}")
+            body = body.replace("/*SEEK_W*/", f"AND {floor}c.id IS NULL {who}{seek}")
+            keys = ", ".join(f"{e} AS _k{i}" for i, e in enumerate(keyed))
+            arms.append(
+                f"SELECT {', '.join(columns)}, NULL AS acquired_at, {keys} {body} ORDER BY {ordered} {ends}"
+            )
+            arm_params += [*sql_params, *floor_params, *who_params, *params_after]
 
         merged = " UNION ALL ".join(f"SELECT * FROM ({arm})" for arm in arms)
         ordered = ", ".join(f"_k{i} {order_dir}" for i in range(len(key_exprs)))
@@ -1122,9 +1159,9 @@ def collection_list(get_conn, params: dict, me: str | None = None):
             page = _walked_page()
         else:
             page_select = f"SELECT p.printing_id{key_columns}, MAX(c.acquired_at) AS acquired_at"
-            if "qty" in order_exprs[constant:]:
+            if "qty" in _varying(order_exprs):
                 page_select += f", {agg_qty_sql} AS qty"
-            order_by = "ORDER BY " + ", ".join(f"{e} {order_dir}" for e in order_exprs[constant:])
+            order_by = "ORDER BY " + ", ".join(f"{e} {order_dir}" for e in _varying(order_exprs))
             joins = _build_extra_joins(enrich="none")
             joins += "".join(
                 f"\n{join}" for join in _ENRICH_PRICE_JOINS
