@@ -620,10 +620,10 @@
   }
 
   function importExpected() {
-    const f = form('Import Expected Card List', `<label class="label" for="f-expected-list">Paste decklist (one card per line)</label>
+    const f = form('Import Expected Card List', `<label class="label" for="f-expected-list">Paste a decklist or a deck's CSV</label>
       <textarea class="field" id="f-expected-list" rows="10" placeholder="1 Goblin Bushwhacker (ZEN) 125&#10;6 Mountain (JMP) 62"></textarea>
       <label class="label" for="f-expected-file">Or choose a deck's CSV or list file</label>
-      <input type="file" class="field" id="f-expected-file" accept=".csv,.txt"><p id="expected-errors" class="bad"></p>`,
+      <input type="file" id="f-expected-file" accept=".csv,.txt"><p id="expected-errors" class="bad"></p>`,
       `${CANCEL}<button type="button" class="btn btn-primary" id="btn-import-expected-confirm">Import</button>`);
     f.q('#f-expected-file').addEventListener('change', act(async e => {
       f.q('#f-expected-list').value = await e.target.files[0].text();
