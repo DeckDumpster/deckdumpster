@@ -1,10 +1,13 @@
-"""A deck as the usual text list, and the link that opens it at the virtual table.
+"""A deck as the usual text list and as CSV, and the link that opens it at the virtual table.
 
-The deck page and the `play_deck` tool both call `play_deck`.
+The deck page (Play this deck, Copy list, Download CSV) and the `play_deck` tool
+both call `play_deck`.
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import os
 from collections import Counter
 from urllib.parse import quote
@@ -15,15 +18,14 @@ from mtg_collector.db.models import (
     DeckRepository,
     PrintingRepository,
 )
+from mtg_collector.importers.decklist import DECK_CSV_HEADERS, ZONE_HEADINGS
 
 #: The virtual table's address, one for the whole site. Unset: there is no link.
 ENV_TABLE_URL = "MTGC_TABLE_URL"
 
-_HEADINGS = (("commander", "Commander"), ("mainboard", "Deck"), ("sideboard", "Sideboard"))
-
 
 def _zones(repo: DeckRepository, deck: dict) -> dict[str, Counter]:
-    """{zone: {(name, set code, number, printing id, oracle id): quantity}}.
+    """{zone: {(name, set code, number, printing id, oracle id, finish): quantity}}.
 
     A constructed deck's cards are its assigned copies, any other deck's its
     planned cards. A commander, in the commander zone or only recorded on the
@@ -32,10 +34,11 @@ def _zones(repo: DeckRepository, deck: dict) -> dict[str, Counter]:
     cards = repo.get_cards_for_state(deck["id"])
     if deck["state_id"] == DECK_STATE_CONSTRUCTED:
         cards = [c for c in cards if c["id"] is not None]  # the copy was deleted
-    zones = {zone: Counter() for zone, _ in _HEADINGS}
+    zones = {zone: Counter() for zone, _ in ZONE_HEADINGS}
     for c in cards:
         key = (c["name"], c["set_code"].upper(), c["collector_number"],
-               c["printing_id"], c["oracle_id"])
+               c["printing_id"], c["oracle_id"],
+               c["finish"] or repo._resolve_finish(c["printing_id"], None))
         zones[c["deck_zone"]][key] += c["quantity"]
 
     recorded = repo._commander(deck["id"])
@@ -46,13 +49,14 @@ def _zones(repo: DeckRepository, deck: dict) -> dict[str, Counter]:
     for oracle_id in commanders:
         # Its own line: the commander zone's first, and the recorded printing's first.
         own = min(((at, key[3] != chosen, key, zone)
-                   for at, (zone, _) in enumerate(_HEADINGS)
+                   for at, (zone, _) in enumerate(ZONE_HEADINGS)
                    for key in zones[zone] if key[4] == oracle_id), default=None)
         if own is None:
             printing = PrintingRepository(repo.conn).get(
                 repo.commander_printing(oracle_id, chosen))
             key = (CardRepository(repo.conn).get(oracle_id).name, printing.set_code.upper(),
-                   printing.collector_number, printing.printing_id, oracle_id)
+                   printing.collector_number, printing.printing_id, oracle_id,
+                   repo._resolve_finish(printing.printing_id, None))
         else:
             key, zone = own[2], own[3]
             if zone == "sideboard":
@@ -66,16 +70,31 @@ def _zones(repo: DeckRepository, deck: dict) -> dict[str, Counter]:
 
 def _text(zones: dict[str, Counter]) -> str:
     lines = []
-    for zone, heading in _HEADINGS:
-        held = sorted((key, n) for key, n in zones[zone].items() if n)
+    for zone, heading in ZONE_HEADINGS:
+        printings = Counter()
+        for key, n in zones[zone].items():
+            printings[key[:5]] += n  # a printing is one line, whatever its finishes
+        held = sorted((key, n) for key, n in printings.items() if n)
         if held:
             lines.append(heading)
             lines += [f"{n} {name} ({code}) {number}" for (name, code, number, *_), n in held]
     return "\n".join(lines)
 
 
+def _csv(zones: dict[str, Counter]) -> str:
+    """One row a printing, finish and zone; "" for a deck with no card."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(DECK_CSV_HEADERS)
+    rows = [(n, name, code, number, "" if finish == "nonfoil" else finish, zone)
+            for zone, _ in ZONE_HEADINGS
+            for (name, code, number, _, _, finish), n in sorted(zones[zone].items()) if n]
+    writer.writerows(rows)
+    return out.getvalue() if rows else ""
+
+
 def play_deck(conn, deck_id: int) -> dict | None:
-    """{"list", "link"} of a deck, or None when there is no such deck.
+    """{"list", "csv", "link"} of a deck, or None when there is no such deck.
 
     ``link`` is None when the site names no table or the list is empty. Both
     values ride after the "#", so a browser sends neither to any server.
@@ -84,9 +103,10 @@ def play_deck(conn, deck_id: int) -> dict | None:
     deck = repo.get(deck_id)
     if deck is None:
         return None
-    text = _text(_zones(repo, deck))
+    zones = _zones(repo, deck)
+    text = _text(zones)
     table = os.environ.get(ENV_TABLE_URL, "").strip().rstrip("/")
     link = None
     if table and text:
         link = f"{table}/deck#name={quote(deck['name'], safe='')}&list={quote(text, safe='')}"
-    return {"list": text, "link": link}
+    return {"list": text, "csv": _csv(zones), "link": link}

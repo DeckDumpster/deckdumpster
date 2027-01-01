@@ -369,11 +369,13 @@ TOOLS = (
         _DECK_ID, _get_deck),
     ToolSpec(
         "play_deck",
-        "One deck as a text list, and the link that opens it at the virtual table. list has "
+        "One deck as a text list and as CSV, and the link that opens it at the virtual table. list has "
         "the headings Commander, Deck and Sideboard, each only where it has cards, over lines "
         "of count, card name, (SET) and collector number. A constructed deck gives its "
         "assigned copies, any other deck its planned cards; the commander is under Commander "
-        "only. link is what the deck page's Play this deck button opens, and null when the "
+        "only. csv is what the deck page's Download CSV gives: a row for each printing, finish and "
+        "zone under Count, Name, Edition, Collector Number, Foil and Zone; empty for an empty "
+        "deck. link is what the deck page's Play this deck button opens, and null when the "
         "deck is empty or the site names no table. Give the link to the person to open.",
         _DECK_ID, _play_deck),
     ToolSpec(
