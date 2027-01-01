@@ -42,10 +42,52 @@
         doCheck = false;
         meta.mainProgram = "dumpster-kit-materializer";
       };
+      # Ruff from the prebuilt wheel uv.lock locks, so the dev shell, CI and the
+      # test image run the exact same binary and move together on weekly upgrades.
+      ruffLock = builtins.head (builtins.filter (p: p.name == "ruff")
+        (builtins.fromTOML (builtins.readFile ./uv.lock)).package);
+      ruff = pkgs: let
+        inherit (pkgs) lib stdenv;
+        matchWheel =
+          if stdenv.hostPlatform.system == "x86_64-linux" then
+            w: lib.hasInfix "-manylinux_" w.url && lib.hasSuffix "_x86_64.whl" w.url
+          else if stdenv.hostPlatform.system == "aarch64-darwin" then
+            w: lib.hasInfix "-macosx_" w.url && lib.hasSuffix "_arm64.whl" w.url
+          else
+            throw "unsupported system for ruff wheel: ${stdenv.hostPlatform.system}";
+        wheel = builtins.head (builtins.filter matchWheel ruffLock.wheels);
+      in stdenv.mkDerivation {
+        pname = "ruff";
+        version = ruffLock.version;
+        src = pkgs.fetchurl {
+          inherit (wheel) url;
+          sha256 = lib.removePrefix "sha256:" wheel.hash;
+        };
+        dontUnpack = true;
+        dontStrip = true;
+        nativeBuildInputs = [ pkgs.unzip ]
+          ++ lib.optionals stdenv.hostPlatform.isLinux [ pkgs.autoPatchelfHook ];
+        buildInputs = lib.optionals stdenv.hostPlatform.isLinux [ stdenv.cc.cc.lib ];
+        installPhase = ''
+          runHook preInstall
+          mkdir -p "$out/bin"
+          unzip -j "$src" "ruff-${ruffLock.version}.data/scripts/ruff" -d "$out/bin"
+          chmod +x "$out/bin/ruff"
+          runHook postInstall
+        '';
+        doInstallCheck = true;
+        installCheckPhase = ''
+          runHook preInstallCheck
+          "$out/bin/ruff" --version | grep -Fq "${ruffLock.version}"
+          runHook postInstallCheck
+        '';
+        meta.mainProgram = "ruff";
+      };
     in {
       packages = each (pkgs: {
         mcp-conformance = mcp-conformance pkgs;
         materializer = materializer pkgs;
+        ruff = ruff pkgs;
       });
 
       devShells = each (pkgs: {
@@ -53,6 +95,7 @@
           packages = [
             pkgs.python312
             pkgs.uv
+            (ruff pkgs)
           ];
           UV_PYTHON_DOWNLOADS = "never";
         };
