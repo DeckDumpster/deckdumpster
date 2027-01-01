@@ -76,7 +76,7 @@ phase() {
     return "$rc"
 }
 
-# Where runner-deps.sh's `nix profile install` puts mcp-conformance.
+# Where runner-deps.sh's `nix profile install` puts flake tools (mcp-conformance, materializer, ruff).
 export PATH="$PATH:$HOME/.nix-profile/bin"
 
 # Nothing this job builds belongs on the disk prod runs from (de-3mo). Which
@@ -433,7 +433,7 @@ fi
 
 if _has_tier lint; then
     echo "==> Lint"
-    phase lint uv run ruff check mtg_collector/ || FAILED+=(lint)
+    phase lint ruff check mtg_collector/ || FAILED+=(lint)
 fi
 
 join_unit_tier || FAILED+=(unit)

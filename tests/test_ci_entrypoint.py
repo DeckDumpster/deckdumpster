@@ -406,8 +406,9 @@ def _run_ci(tmp_path, failing: set):
     script(repo / "deploy/store-isolation-gate.sh", step("build"))
     script(repo / "deploy/handles.sh", step("handles"))
     script(repo / "tests/lake/tenant_zone.sh", step("tenant-zone"))
+    script(bin_dir / "ruff", f'case "$*" in\n  "check "*) {step("lint")} ;;\nesac')
     script(bin_dir / "uv", 'case "$*" in\n'
-           f'  *"ruff check"*) {step("lint")} ;;\n'
+           '  *ruff*) echo "ci.sh must not invoke ruff via uv" >&2; exit 1 ;;\n'
            f'  *"pytest tests/integration/"*) {step("integration")} ;;\n'
            f'  *"pytest tests/ui/"*) {step("ui")} ;;\n'
            f'  *"pytest tests/ "*) {step("unit")} ;;\n'
@@ -457,3 +458,121 @@ def test_a_passing_run_ends_green(tmp_path):
     result, _, timings = _run_ci(tmp_path, set())
     assert result.returncode == 0, result.stdout + result.stderr
     assert set(timings.values()) == {"pass"}
+
+
+# --- runner-deps.sh checks and installs flake.nix's ruff (sp-oqp6vl) -----------
+
+RUNNER_DEPS = REPO_ROOT / "deploy/runner-deps.sh"
+
+
+def _locked_ruff_version() -> str:
+    import tomllib
+
+    packages = tomllib.loads((REPO_ROOT / "uv.lock").read_text())["package"]
+    return next(p["version"] for p in packages if p["name"] == "ruff")
+
+
+def _runner_deps_rig(tmp_path, ruff_store_name=None):
+    """A minimal repo and PATH stubs for exercising deploy/runner-deps.sh's ruff check."""
+    repo = tmp_path / "repo"
+    (repo / "deploy").mkdir(parents=True)
+    shutil.copy(RUNNER_DEPS, repo / "deploy/runner-deps.sh")
+    shutil.copy(REPO_ROOT / "flake.nix", repo / "flake.nix")
+    shutil.copy(REPO_ROOT / "uv.lock", repo / "uv.lock")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    home = tmp_path / "home"
+    nix_profile_bin = home / ".nix-profile/bin"
+    nix_profile_bin.mkdir(parents=True)
+    store = tmp_path / "nix-store"
+
+    def write_exec(path: Path, body: str):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/usr/bin/env bash\n{body}\n")
+        path.chmod(0o755)
+
+    def link_store_bin(store_dir_name: str, prog: str):
+        target = store / store_dir_name / "bin" / prog
+        write_exec(target, "exit 0")
+        (nix_profile_bin / prog).symlink_to(target)
+
+    write_exec(bin_dir / "podman", 'echo "podman version 4.9.0"')
+    write_exec(bin_dir / "uv", 'echo "uv 0.13.13"')
+    write_exec(bin_dir / "dpkg", "exit 0")
+    write_exec(bin_dir / "loginctl", 'echo "yes"')
+    write_exec(bin_dir / "usermod", "exit 0")
+
+    flake_text = (REPO_ROOT / "flake.nix").read_text()
+    mcp_ver = re.search(r'pname = "mcp-conformance";\s+version = "([^"]+)"', flake_text).group(1)
+    mat_ver = re.search(r'pname = "dumpster-kit-materializer";\s+version = "([^"]+)"', flake_text).group(1)
+    link_store_bin(f"aaaa-mcp-conformance-{mcp_ver}", "mcp-conformance")
+    link_store_bin(f"bbbb-dumpster-kit-materializer-{mat_ver}", "dumpster-kit-materializer")
+
+    if ruff_store_name is not None:
+        link_store_bin(ruff_store_name, "ruff")
+
+    pin = _locked_ruff_version()
+    nix_log = tmp_path / "nix.log"
+    write_exec(
+        bin_dir / "nix",
+        f'printf "%s\\n" "$*" >> "{nix_log}"\n'
+        'case "$*" in\n'
+        f'  *"profile install {repo}#ruff"*)\n'
+        f'    mkdir -p "{store}/cccc-ruff-{pin}/bin"\n'
+        f'    printf "#!/usr/bin/env bash\\nexit 0\\n" > "{store}/cccc-ruff-{pin}/bin/ruff"\n'
+        f'    chmod +x "{store}/cccc-ruff-{pin}/bin/ruff"\n'
+        f'    ln -sf "{store}/cccc-ruff-{pin}/bin/ruff" "{nix_profile_bin}/ruff"\n'
+        '    ;;\n'
+        'esac\n',
+    )
+
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "HOME": str(home),
+    }
+    return repo, env, pin, nix_log
+
+
+def test_runner_deps_check_names_ruff_missing_when_absent(tmp_path):
+    repo, env, pin, _ = _runner_deps_rig(tmp_path, ruff_store_name=None)
+    result = run(
+        ["bash", str(repo / "deploy/runner-deps.sh"), "--check"],
+        env=env, capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert f"MISSING ruff {pin}" in result.stderr
+
+
+def test_runner_deps_check_names_ruff_missing_when_at_another_version(tmp_path):
+    repo, env, pin, _ = _runner_deps_rig(tmp_path, ruff_store_name="zzzz-ruff-0.0.1")
+    result = run(
+        ["bash", str(repo / "deploy/runner-deps.sh"), "--check"],
+        env=env, capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert f"MISSING ruff {pin}" in result.stderr
+
+
+def test_runner_deps_check_accepts_the_flakes_ruff_version(tmp_path):
+    pin = _locked_ruff_version()
+    repo, env, _, _ = _runner_deps_rig(tmp_path, ruff_store_name=f"cccc-ruff-{pin}")
+    result = run(
+        ["bash", str(repo / "deploy/runner-deps.sh"), "--check"],
+        env=env, capture_output=True, text=True,
+    )
+    assert f"runner-deps: ruff {pin}" in result.stdout
+    assert "MISSING ruff" not in result.stderr
+
+
+def test_runner_deps_installs_ruff_from_the_flake(tmp_path):
+    repo, env, pin, nix_log = _runner_deps_rig(tmp_path, ruff_store_name="zzzz-ruff-0.0.1")
+    result = run(
+        ["bash", str(repo / "deploy/runner-deps.sh")],
+        env=env, capture_output=True, text=True,
+    )
+    calls = nix_log.read_text().splitlines()
+    assert any("profile remove ruff" in line for line in calls), calls
+    assert any(f"profile install {repo}#ruff" in line for line in calls), calls
+    assert f"runner-deps: ruff {pin}" in result.stdout
+    assert "MISSING ruff" not in result.stderr
