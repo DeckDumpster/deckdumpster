@@ -909,7 +909,9 @@ def world(tmp_path):
 def visit(browser, world):
     contexts, errors = [], []
 
-    def visit_(viewport=DESKTOP, query="", deck=1, ready="#tabs button"):
+    def visit_(viewport=DESKTOP, query="", deck=1, ready="#tabs button", of=None):
+        db = (of or world).path  # ``of``: another account's database
+
         def fulfill(route):
             request = route.request
             url = urlparse(request.url)
@@ -918,7 +920,7 @@ def visit(browser, world):
                 return
             if url.path.startswith("/api/"):
                 target = url.path + (f"?{url.query}" if url.query else "")
-                status, body = _request(world.path, request.method, target, request.post_data_buffer or b"")
+                status, body = _request(db, request.method, target, request.post_data_buffer or b"")
                 route.fulfill(status=status, content_type="application/json", body=body)
                 return
             if url.path == "/decks":  # where Delete leads; that page is not under test

@@ -1,4 +1,5 @@
-"""A deck as a text list, and **Play this deck** on the deck page.
+"""A deck as a text list and as CSV: **Play this deck**, **Copy list** and **Download CSV**
+on the deck page, and **Import expected list…** reading them back.
 
 To run: uv run pytest tests/test_play_deck.py -v
 """
@@ -7,6 +8,9 @@ To run: uv run pytest tests/test_play_deck.py -v
 # ruff: noqa: F811
 
 import contextlib
+import csv
+import io
+import json
 import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
@@ -15,8 +19,13 @@ from playwright.sync_api import expect
 
 from mtg_collector.mcp_tools.decks import TOOLS
 from tests.test_deck_status_filter import (  # noqa: F401 (fixtures)
+    DESKTOP,
     PHONE,
+    World,
+    _menu,
     _record,
+    _request,
+    _toast,
     browser,
     visit,
     world,
@@ -162,3 +171,121 @@ def test_on_a_phone_it_is_the_first_item_of_the_menu(world, visit, monkeypatch):
     expect(first).to_have_text("Play this deck")
     expect(first).to_have_attribute("href", _tool(world)["link"])
     expect(first).to_have_attribute("target", "_blank")
+
+
+# -- out of the deck and back in ------------------------------------------------------
+
+CHIEF = 'Borborygmos, "Bo" of the Gruul'
+SPLIT = "Fire // Ice"
+
+
+def _account(world):
+    """The one catalogue, as each account's database sees it."""
+    world.card("chief", CHIEF, "Legendary Creature — Cyclops")
+    world.card("split", SPLIT, "Instant")
+    world.card("shiny", "Shiny Relic", "Artifact", finishes=("nonfoil", "foil"))
+    world.card("etched", "Etched Relic", "Artifact", finishes=("etched",))
+    world.card("hill", "Mountain", "Basic Land — Mountain")
+    world.card("blast", "Pyroblast", "Instant")
+
+
+def _import(world, text, deck=1):
+    status, body = _request(world.path, "POST", f"/api/decks/{deck}/expected",
+                            json.dumps({"decklist": text}).encode())
+    return status, json.loads(body)
+
+
+def _places(world):
+    return [line[:3] for line in world.expected()]  # card and printing, zone, quantity
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, PHONE], ids=["desktop", "phone"])
+def test_a_deck_goes_out_both_ways_and_into_another_accounts_deck(
+        world, visit, tmp_path, viewport):
+    _account(world)
+    world.deck(name="Gruul / Smash")
+    world.plan(("chief", 1, "commander"), ("split", 1, "mainboard"),
+               ("shiny", 2, "mainboard", "foil"), ("etched", 1, "mainboard", "etched"),
+               ("hill", 30, "mainboard"), ("blast", 3, "sideboard"))
+    page = visit(viewport=viewport)
+
+    _menu(page, "#more", "Copy list")
+    _toast(page, "Copied the list")
+    (copied,) = page.evaluate("window.copied")
+    assert copied == _tool(world)["list"]
+    page.locator("#more").click()
+    with page.expect_download() as download:
+        page.get_by_role("menuitem", name="Download CSV").click()
+    assert download.value.suggested_filename.endswith("Smash.csv")
+    file = tmp_path / "deck.csv"
+    download.value.save_as(file)
+    sent = file.read_bytes().decode()
+    assert sent == _tool(world)["csv"]
+    assert list(csv.reader(io.StringIO(sent)))[:2] == [
+        ["Count", "Name", "Edition", "Collector Number", "Foil", "Zone"],
+        ["1", CHIEF, "TST", "1", "", "commander"]]
+
+    for way in ("list", "csv"):
+        other = World(str(tmp_path / f"{way}.sqlite"))
+        _account(other)
+        other.deck()
+        theirs = visit(viewport=viewport, of=other)
+        theirs.locator("#more").click()
+        expect(theirs.get_by_role("menuitem", name="Deck details…")).to_be_visible()
+        for absent in ("Copy list", "Download CSV"):  # an empty deck
+            expect(theirs.get_by_role("menuitem", name=absent)).to_have_count(0)
+        theirs.get_by_role("menuitem", name="Import expected list…").click()
+        if way == "csv":
+            theirs.locator("#f-expected-file").set_input_files(file)
+            expect(theirs.locator("#f-expected-list")).not_to_have_value("")
+        else:
+            theirs.locator("#f-expected-list").fill(copied)
+        theirs.locator("#btn-import-expected-confirm").click()
+        theirs.wait_for_selector(".sheet", state="detached")
+
+        assert _places(other) == _places(world), way
+        assert other.run("SELECT commander_printing_id FROM decks") == [("chief",)], way
+        if way == "csv":
+            assert other.expected() == world.expected()  # foil is still foil
+
+
+def test_a_constructed_deck_exports_a_row_a_finish_and_imports_as_one_line(world):
+    _account(world)
+    world.deck("constructed", fmt="standard")
+    world.plan(("hill", 4, "mainboard"))
+    world.own("shiny", "mainboard")
+    world.own("shiny", "mainboard", finish="foil", n=2)
+
+    out = world.get("/api/decks/1/play")
+
+    assert out["csv"].splitlines()[1:] == [
+        "2,Shiny Relic,TST,3,foil,mainboard", "1,Shiny Relic,TST,3,,mainboard"]
+    assert out["list"] == "Deck\n3 Shiny Relic (TST) 3"
+    assert _import(world, out["csv"])[0] == 200
+    assert world.expected() == [("shiny", "mainboard", 3, "foil")]
+
+
+def test_the_imported_commander_replaces_the_one_the_deck_recorded(world):
+    _account(world)
+    world.deck()
+    _record(world, "split")
+
+    assert _import(world, "Commander\n1 x (TST) 1")[0] == 200
+
+    assert world.run("SELECT commander_printing_id FROM decks") == [("chief",)]
+
+
+@pytest.mark.parametrize("text, wrong", [
+    ("Deck\nMaybeboard\n1 Mountain (TST) 5", "Line 2:"),
+    ("Count,Name,Zone\n1,Mountain,attic", "Line 2: unknown zone 'attic'"),
+    ("Count,Name\nsome,Mountain", "Line 2: expected a quantity"),
+    ("Count,Name,Foil\n1,Mountain,foil", "Line 2: finish 'foil' is not offered"),
+])
+def test_a_line_that_cannot_be_read_is_refused_by_number(world, text, wrong):
+    _account(world)
+    world.deck()
+
+    status, body = _import(world, text)
+
+    assert status == 400 and wrong in body["details"][0], body
+    assert world.expected() == []
