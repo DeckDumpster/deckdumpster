@@ -852,6 +852,12 @@ is `s3api list-objects-v2`.
 { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::gantt-mtgc-backup" }
 ```
 
+## The virtual table
+
+`MTGC_TABLE_URL=https://play.dumpster.cards` in the instance's `access.env` puts
+**Play this deck** on the deck page; unset, there is no button and the `play_deck` tool
+gives the list alone. The site calls nothing there: the deck rides in the link.
+
 ## Friends and sharing
 
 `MTGC_SHARING=1` in the instance's `access.env` turns friends on (multi-tenant only);
