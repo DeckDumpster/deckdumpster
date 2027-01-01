@@ -46,14 +46,14 @@ def test_shorten_answers_from_the_shortener_or_502(client, monkeypatch):
         ok, text = True, "https://da.gd/x\n"
 
     monkeypatch.setattr(requests, "get", lambda *a, **kw: Reply())
-    assert client.get("/api/shorten?url=https://example.test").json() == {
+    assert client.post("/api/shorten?url=https://example.test").json() == {
         "short_url": "https://da.gd/x"}
 
     def refused(*a, **kw):
         raise requests.ConnectionError("no network")
 
     monkeypatch.setattr(requests, "get", refused)
-    failed = client.get("/api/shorten?url=https://example.test")
+    failed = client.post("/api/shorten?url=https://example.test")
     assert (failed.status_code, failed.json()) == (502, {"error": "Shortening failed"})
 
 

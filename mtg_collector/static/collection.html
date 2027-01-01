@@ -875,7 +875,7 @@ async function shareSelected() {
     DD.toast(`URL is ${sfUrl.length} characters (limit ~8000). Select fewer cards.`);
     return;
   }
-  const res = await fetch(`/api/shorten?url=${encodeURIComponent(sfUrl)}`);
+  const res = await fetch(`/api/shorten?url=${encodeURIComponent(sfUrl)}`, { method: 'POST' });
   const url = res.ok ? (await res.json()).short_url : sfUrl;
   sayOfSelection(`<a href="${esc(url)}" target="_blank" rel="noopener">${res.ok ? 'Open in Scryfall' : 'Open on Scryfall'}</a>`);
 }

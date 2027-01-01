@@ -553,7 +553,7 @@ Multi-select state is tracked via a `Set` of indices into the `allCards` array. 
 | `/api/wishlist` | POST | Want button in modal | Add card to wishlist |
 | `/api/wishlist/:id` | DELETE | Unwant button or remove from panel | Remove card from wishlist |
 | `/api/wishlist/bulk` | POST | Multi-select want | Add multiple cards to wishlist |
-| `/api/shorten` | GET | Share button | Shorten Scryfall URL |
+| `/api/shorten` | POST | Share button | Shorten Scryfall URL |
 | `/api/card/:printingId` | GET | Wishlist panel entry click (card not in view) | Fetch card data by printing ID |
 | `/api/orders/:id/receive` | POST | Receive All button | Receive all cards in an order |
 | `/api/decks/:id/cards` | POST | Deck assignment | Add cards to a deck |

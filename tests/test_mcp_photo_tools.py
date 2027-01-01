@@ -125,7 +125,7 @@ def web_upload(world, name="brimstone.jpg"):  # noqa: F811
 
 def web_process(world, image_id):  # noqa: F811
     """What the Upload page does: stream recognition, leaving the card to disambiguate."""
-    r = world.client.get(f"/api/ingest2/process/{image_id}",
+    r = world.client.post(f"/api/ingest2/process/{image_id}",
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.is_success and "event: matches_ready" in r.text, r.text
 
