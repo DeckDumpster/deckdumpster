@@ -30,6 +30,7 @@ from mtg_collector.mcp_server import (
     _require_deck,
     _Tenant,
 )
+from mtg_collector.services.deck_text import play_deck
 
 #: The tool's ``decks`` values, and the repository's name for each.
 _GROUP_DELETE_MODES = {"ungroup": "ungroup", "delete": "delete_decks"}
@@ -55,6 +56,14 @@ def _deck_document(conn, deck_id: int) -> dict:
 def _get_deck(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         return _deck_document(conn, int(args["id"]))
+
+
+def _play_deck(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        result = play_deck(conn, int(args["id"]))
+    if result is None:
+        raise Refusal("deck not found")
+    return result
 
 
 def _create_deck(tenant: _Tenant, args: dict) -> dict:
@@ -358,6 +367,15 @@ TOOLS = (
         "it and refuses a file whose lines or cards were altered in copying. A multi-face "
         "card's oracle_text is its faces' texts joined by a line holding //.",
         _DECK_ID, _get_deck),
+    ToolSpec(
+        "play_deck",
+        "One deck as a text list, and the link that opens it at the virtual table. list has "
+        "the headings Commander, Deck and Sideboard, each only where it has cards, over lines "
+        "of count, card name, (SET) and collector number. A constructed deck gives its "
+        "assigned copies, any other deck its planned cards; the commander is under Commander "
+        "only. link is what the deck page's Play this deck button opens, and null when the "
+        "deck is empty or the site names no table. Give the link to the person to open.",
+        _DECK_ID, _play_deck),
     ToolSpec(
         "create_deck", "Create an empty deck. deck_group names an existing group.",
         _object(

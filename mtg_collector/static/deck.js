@@ -38,7 +38,7 @@
     tab: PARAMS.get('tab') === 'stats' ? 'stats' : 'cards', view: localStorage.getItem('dd-deck-view') || 'list',
     group: 'type', sort: 'mv', lsort: 'cmc', ldir: 'asc', q: PARAMS.get('q') || '', edit: false, basics: false,
   };
-  let DECK, ROWS = [], CARDS = [], EXPECTED = [], COMMANDER, MANA, VALID, COMPLETE, COLW = null;
+  let DECK, ROWS = [], CARDS = [], EXPECTED = [], COMMANDER, MANA, VALID, COMPLETE, PLAY, COLW = null;
   const FIT = new WeakMap();
   let gridSize;
   // Until the first load ends the controls marked data-waits are disabled, and Add cards is kept.
@@ -151,11 +151,12 @@
   }
 
   async function load() {
-    const [built, cards, expected, mana, valid] = await Promise.all([
+    const [built, cards, expected, mana, valid, play] = await Promise.all([
       api(`/api/deck-builder/${DECK_ID}`), api(`/api/decks/${DECK_ID}/cards`), api(`/api/decks/${DECK_ID}/expected`),
       api(`/api/deck-builder/${DECK_ID}/mana-analysis`), api(`/api/decks/${DECK_ID}/validate`),
+      api(`/api/decks/${DECK_ID}/play`),
     ]);
-    DECK = built.deck; CARDS = cards; EXPECTED = expected; MANA = mana; VALID = valid;
+    DECK = built.deck; CARDS = cards; EXPECTED = expected; MANA = mana; VALID = valid; PLAY = play.link;
     COMPLETE = expected.length && DECK.state !== 'idea' ? await api(`/api/decks/${DECK_ID}/completeness`) : null;
     ROWS = buildRows(built.plan);
     // A planned line the deck holds no copy of carries only the plan's few facts.
@@ -184,6 +185,9 @@
       + (!led && d.description ? `<p class="desc">${esc(d.description)}</p>` : '');
     $('tabs').innerHTML = [['cards', 'Cards', n], ['stats', 'Stats', null]].map(([k, l, c]) =>
       `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}${c != null ? `<span class="num">${c}</span>` : ''}</button>`).join('');
+    // The link to the virtual table; on a phone the button is hidden and ⋯ holds it.
+    $('play').hidden = !PLAY;
+    if (PLAY) $('play').href = PLAY;
     $('edit').textContent = S.edit ? 'Done' : 'Edit';
     $('edit').className = S.edit ? 'btn btn-primary' : 'btn';
     const tobuy = ROWS.reduce((s, c) => s + (c.need.tobuy || 0), 0);
@@ -785,6 +789,7 @@
   function moreMenu() {
     const item = (label, fn, extra = {}) => ({ label, onSelect: act(fn), ...extra });
     DD.menu($('more'), [
+      ...(phone.matches && PLAY ? [{ label: 'Play this deck', href: PLAY, target: '_blank' }] : []),
       ...(phone.matches ? [item('Add cards…', () => addCards()), item(S.edit ? 'Done editing' : 'Edit list', toggleEdit)] : []),
       ...(phone.matches ? ['-'] : []),
       item('Deck details…', deckDetails), item('Copy a link to these cards', share), item('Import expected list…', importExpected),

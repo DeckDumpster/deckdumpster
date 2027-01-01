@@ -180,6 +180,8 @@ mtgc_scaffold_access_env() {
 #MTGC_MULTITENANT=1
 # Friends: invite, ask and allow. Off unless set; needs multi-tenant mode.
 #MTGC_SHARING=1
+# The virtual table a deck page's "Play this deck" opens. Unset: no button.
+#MTGC_TABLE_URL=https://play.dumpster.cards
 EOF
     chmod 600 "$file"
 }

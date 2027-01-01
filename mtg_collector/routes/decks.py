@@ -19,6 +19,7 @@ from mtg_collector.native_reply import (
     tenant_opener,
 )
 from mtg_collector.services.card_reads import finish_deck_cards
+from mtg_collector.services.deck_text import play_deck
 
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
 
@@ -96,6 +97,15 @@ def deck_get(get_conn, deck_id: int):
     if deck is None:
         return Json({"error": "Deck not found"}, 404)
     return Json(deck)
+
+
+def deck_play(get_conn, deck_id: int):
+    conn = get_conn()
+    result = play_deck(conn, deck_id)
+    conn.close()
+    if result is None:
+        return Json({"error": "Deck not found"}, 404)
+    return Json(result)
 
 
 def deck_create(get_conn, data: dict):
@@ -669,6 +679,10 @@ def create_router(db_path: str) -> APIRouter:
     @router.get("/api/decks/{deck_id:int}/cards")
     def cards(request: Request, deck_id: int):
         return respond(request, deck_cards(get_conn, deck_id, params(request)))
+
+    @router.get("/api/decks/{deck_id:int}/play")
+    def play(request: Request, deck_id: int):
+        return respond(request, deck_play(get_conn, deck_id))
 
     @router.get("/api/decks/{deck_id:int}/expected")
     def expected(request: Request, deck_id: int):
