@@ -321,13 +321,16 @@ def ids(body):
     return [row["printing_id"] for row in body["rows"]]
 
 
-@pytest.mark.parametrize("walked", [False, True], ids=["sorted", "walked"])
+@pytest.mark.parametrize("found_by", ["sorted", "walked", "walked-few"])
 @pytest.mark.parametrize("q", ["r:rare", "include:friends", "r:rare is:unowned"])
 def test_owned_first_is_yours_then_friends_then_nobodys_in_every_sort(
-        grouped, shared, monkeypatch, q, walked):
+        grouped, shared, monkeypatch, q, found_by):
     viewer = grouped[0]
-    if walked:
+    if found_by == "walked":
         walk(monkeypatch)
+    elif found_by == "walked-few":
+        # Walked, with friends' printings few enough to name.
+        monkeypatch.setattr(collection, "WALK_ABOVE", 0)
     expected = {p for p, group in GROUPS.items()
                 if not ("unowned" in q and group == 0) and not ("include" in q and group == 2)}
     for sort in [*SORTS, "added"]:
