@@ -43,6 +43,7 @@ from mtg_collector.routes import sealed as sealed_routes
 from mtg_collector.routes import settings as settings_routes
 from mtg_collector.routes import views as views_routes
 from mtg_collector.routes import wishlist as wishlist_routes
+from mtg_collector.table_access import TableAccessMiddleware
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
 
 # The only routes served without an identity in multi-tenant mode: ops probes
@@ -182,6 +183,8 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
         app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also, multi=multi,
                            learn_subject=learn, subject_email=lookup, machine_bound=bound,
                            refused_invite=refused)
+    # Outermost: the table's page reads the sign-in and account refusals too.
+    app.add_middleware(TableAccessMiddleware)
     app.add_route("/health", _health, methods=["GET"], include_in_schema=False)
     # Starlette matches in registration order, so the pages router goes last.
     app.include_router(batches_routes.create_router(db_path))

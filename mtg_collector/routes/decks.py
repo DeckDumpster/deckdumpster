@@ -14,12 +14,14 @@ from mtg_collector.native_reply import (
     Json,
     params,
     parse_body,
+    request_tenant_id,
     respond,
     respond_to_body,
     tenant_opener,
 )
+from mtg_collector.services.account_name import read_name
 from mtg_collector.services.card_reads import finish_deck_cards
-from mtg_collector.services.deck_text import play_deck
+from mtg_collector.services.deck_text import play_deck, play_decks
 
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
 
@@ -102,6 +104,24 @@ def deck_get(get_conn, deck_id: int):
 def deck_play(get_conn, deck_id: int):
     conn = get_conn()
     result = play_deck(conn, deck_id)
+    conn.close()
+    if result is None:
+        return Json({"error": "Deck not found"}, 404)
+    return Json(result)
+
+
+def table_decks(get_conn, tenant_id: str | None):
+    conn = get_conn()
+    decks = play_decks(conn)
+    conn.close()
+    return Json({"player": read_name(tenant_id)["name"], "decks": decks})
+
+
+def table_deck(get_conn, deck_id: int):
+    conn = get_conn()
+    from mtg_collector.db.models import DeckRepository
+    deck = DeckRepository(conn).get(deck_id)
+    result = deck and {"name": deck["name"], "list": play_deck(conn, deck_id)["list"]}
     conn.close()
     if result is None:
         return Json({"error": "Deck not found"}, 404)
@@ -686,6 +706,15 @@ def create_router(db_path: str) -> APIRouter:
     @router.get("/api/decks/{deck_id:int}/play")
     def play(request: Request, deck_id: int):
         return respond(request, deck_play(get_conn, deck_id))
+
+    # What the virtual table's own page reads (table_access.py).
+    @router.get("/api/play/decks")
+    def table_listing(request: Request):
+        return respond(request, table_decks(get_conn, request_tenant_id()))
+
+    @router.get("/api/play/decks/{deck_id:int}")
+    def table_read(request: Request, deck_id: int):
+        return respond(request, table_deck(get_conn, deck_id))
 
     @router.get("/api/decks/{deck_id:int}/expected")
     def expected(request: Request, deck_id: int):
