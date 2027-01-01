@@ -258,11 +258,16 @@ if (!localStorage.getItem('collectionColsLocationOff')) {
 }
 const priceSources = () => (_settings.price_sources || 'tcg,ck').split(',');
 
-function statusText(c) {
+// Your own side of a row's status; '' for a card only friends have, whose words stand there instead.
+function ownText(c) {
   if (!c.owned && getWishlistEntry(c)) return '<span title="On your wishlist" data-q="is:wanted">Wanted</span>';
-  if (!c.status) return '<span class="muted">Not owned</span>';
+  if (!c.status) return c.friends ? '' : '<span class="muted">Not owned</span>';
   return c.status === 'mixed' ? 'Mixed' : esc(c.status[0].toUpperCase() + c.status.slice(1));
 }
+const friendsText = c => c.friends ? `<span class="friendsays">${esc(DD.friendsWords(c.friends))}</span>` : '';
+const statusText = c => [ownText(c), friendsText(c)].filter(Boolean).join(' · ');
+// The Status column may cut the words off, so the cell says them whole on hover.
+const statusCell = c => c.friends ? `<span title="${statusText(c).replace(/<[^>]+>/g, '').replace(/"/g, '&quot;')}">${statusText(c)}</span>` : statusText(c);
 const HOLDER = { deck: '/decks/', cube: '/cubes/', binder: '/binders/', box: '/boxes/', order: '/orders/' };
 function locationText(c) {
   const at = c.location;
@@ -278,7 +283,10 @@ function locationText(c) {
 function whereLine(c) {
   const status = enabledCols.includes('status'), location = enabledCols.includes('location');
   const both = c.status === 'mixed' && c.location?.kind === 'mixed';
-  return [status && !(location && both) && statusText(c), location && locationText(c)].filter(Boolean).join(' · ');
+  const mine = ownText(c), theirs = status ? friendsText(c) : '';
+  // Friends' words come last, to be cut first, unless there is nothing of yours to say.
+  return [mine ? status && !(location && both) && mine : theirs, location && locationText(c), mine && theirs]
+    .filter(Boolean).join(' · ');
 }
 
 const OWN_COLUMNS = {
@@ -286,7 +294,7 @@ const OWN_COLUMNS = {
   price: { cell: c => ctl.COLUMNS.price.cell({ ...c, ck: priceSources().includes('ck') ? c.ck : null,
     ckOnly: !priceSources().includes('tcg') }) },
   condition: { label: 'Cond.', w: '44px', cell: c => esc(CONDITION[c.condition] || c.condition || '') },
-  status: { label: 'Status', w: '72px', cell: c => statusText(c),
+  status: { label: 'Status', w: '72px', cell: c => statusCell(c),
     under: c => enabledCols.includes('location') ? '' : statusText(c) },
   // On a tablet the place leaves the table for a line under the name, with the status.
   location: { label: 'Location', w: 'minmax(0, 1fr)', fit: true, cell: c => locationText(c), under: c => whereLine(c) },

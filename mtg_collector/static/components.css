@@ -61,6 +61,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .badge-accent { background: var(--accent-soft); color: var(--accent); }
 /* DD.friendsBadge: which friends hold a card. On art it takes a solid ground. */
 .badge-friend { background: var(--friend-soft); color: var(--friend); white-space: nowrap; }
+/* The same words as plain text, where a row says whether you have the card. */
+.friendsays { color: var(--friend); }
 
 /* ── Mana, set, rarity: the site's own vector art (Mana, Keyrune) ── */
 .cost { display: inline-flex; gap: 2px; vertical-align: middle; }
@@ -415,10 +417,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (hover: hover) { .c-onum a.ext:hover { color: var(--text); text-decoration: underline; } }
 .c-onum a.ext::after { content: " \2197"; }
 .ctable .trow.sel { background: var(--accent-soft); }
-/* A card only friends hold. A phone says so on its second line, a wider screen beside the name. */
+/* A card only friends hold. */
 .ctable .trow.friend { box-shadow: inset 4px 0 0 var(--friend); }
-.ctable .fr { flex: none; }
-@media (max-width: 599px) { .ctable .fr.fr-wide { display: none; } }
 .ctable .r { text-align: right; justify-content: flex-end; }
 .ctable .trow > span { min-width: 0; }
 /* A jump to a group lands it under the column heads. */

@@ -430,9 +430,12 @@ def test_friends_cards_in_your_collection_on_a_phone(copied, open_friends, theme
         "4 cards. You have 2 ($10.00), friends have 2 more.")
     expect(page.locator(".trow.friend")).to_have_count(2)
     expect(page.locator(".trow.unowned")).to_have_count(0)
-    labels = page.locator(".trow .u-phone .badge-friend")
-    expect(labels).to_have_text(["Ann, 1 free", "2 friends, 2 free", "Ben, none free"])
-    expect(labels.first).to_be_visible()
+    expect(page.locator(".trow .badge-friend")).to_have_count(0)
+    # The words stand on the status line, after your own status where you have the card.
+    status = page.locator(".trow[data-i] .under.u-tablet")
+    expect(status).to_have_text(
+        ["Owned", "Owned · Ann, 1 free", "2 friends, 2 free", "Ben, none free"])
+    expect(status.nth(2)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     page.get_by_role("button", name="More", exact=True).click()
@@ -451,3 +454,64 @@ def test_friends_cards_in_your_collection_on_a_phone(copied, open_friends, theme
 
     page.locator("#search-input").press_sequentially(" friend:")
     expect(page.locator("#ac-dropdown")).to_contain_text("Ben")
+
+
+# Where each part of a row stands, and the size of it.
+PLACES = """row => {
+  const at = (sel, size) => [...row.querySelectorAll(sel)].map(el => {
+    const r = el.getBoundingClientRect(), top = row.getBoundingClientRect().top;
+    return size ? [r.x, r.y - top, r.width, r.height] : [r.x, r.y - top];
+  });
+  return {height: row.getBoundingClientRect().height, name: at('.nm'), tags: at('.tag'),
+          type: at('.u-phone, .c-type'), set: at('.u-set, .c-set'), price: at('.c-price a'),
+          status: at('.c-status', true)};
+}"""
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_friends_words_move_nothing_else_on_the_row(copied, open_friends, width):
+    long_name = "Bartholomew Maximilian Featherstonehaugh " * 3
+    friends = {"on": True}
+
+    def answer(route):
+        response = route.fetch()
+        body = response.json()
+        for row in body["rows"]:
+            # Every row is foil, so each has a tag to stand somewhere.
+            row["finish"] = "foil"
+            if not friends["on"]:
+                row.pop("friends", None)
+            elif row.get("friends"):
+                row["friends"] = [{**row["friends"][0], "name": long_name}]
+        route.fulfill(response=response, json=body)
+
+    page = open_friends("about:blank")
+    page.set_viewport_size({"width": width, "height": 844})
+    page.route("**/api/collection?*", answer)
+
+    def places():
+        page.goto("/collection?q=include%3Afriends")
+        rows = page.locator(".trow[data-i]")
+        expect(rows).to_have_count(4)
+        page.evaluate("document.fonts.ready")
+        return [rows.nth(i).evaluate(PLACES) for i in range(4)]
+
+    with_words = places()
+    # Krenko is yours and a friend's, Opt only friends': both say the name, cut short.
+    said = page.locator(
+        ".trow[data-i] .friendsays:visible")
+    expect(said).to_have_count(3)
+    for i in range(2):
+        assert said.nth(i).evaluate(
+            "el => { const box = el.closest('.under, .c-status');"
+            " return box.scrollWidth > box.clientWidth; }")
+    if width >= 1024:
+        expect(page.locator(".trow[data-i] .c-status > span[title]").first).to_have_attribute(
+            "title", f"Owned · {long_name}, 1 free")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    friends["on"] = False
+    without = places()
+    expect(page.locator(".friendsays")).to_have_count(0)
+    assert with_words == without
+
