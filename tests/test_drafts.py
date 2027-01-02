@@ -304,7 +304,7 @@ def test_a_drafts_deck_takes_no_copies_and_records_none_an_ordinary_deck_does(wo
         call(world, "POST", f"/api/decks/{at}/expected",
              {"cards": [{"printing_id": "ogre", "quantity": 1}]})
 
-    for path in ("materialize", "acquire"):
+    for path in ("acquire", "materialize"):
         refused = _unmoved(world, lambda: call(world, "POST", f"/api/decks/{mine}/{path}",
                                                status=409))
         assert "from a draft" in refused["error"]

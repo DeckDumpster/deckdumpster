@@ -1849,6 +1849,16 @@ def test_releasing_an_extra_copy_from_its_modal_settles_the_row_and_the_header(s
         expect(extras).to_have_text(re.compile(r"1\s*extra"))
 
 
+def _arrived(page, held):
+    """The first request a route holds. The page shows it is working as it sends, which can
+    be before the route has the request; waiting on the page lets the route run."""
+    for _ in range(500):
+        if held:
+            return held[0]
+        page.wait_for_timeout(10)
+    raise AssertionError("the request never reached its route")
+
+
 def test_a_release_shows_at_once_and_the_copy_can_be_put_back_from_its_row(swap_db, browser):
     with _swapping(swap_db, browser, DESKTOP) as (page, ids, holds, _):
         before, held_back = holds(), {"swap": [], "read": []}
@@ -1862,10 +1872,10 @@ def test_a_release_shows_at_once_and_the_copy_can_be_put_back_from_its_row(swap_
         expect(row.locator("button")).to_be_disabled()
         assert page.locator(".toast").count() == 0
 
-        held_back["swap"][0].continue_()  # the store has taken it; the cube is still being read again
+        _arrived(page, held_back["swap"]).continue_()  # the store takes it; the read is still to come
         page.locator(".toast", has_text="Released ISD #7").wait_for()
         expect(row).to_have_class(working)
-        held_back["read"][0].continue_()
+        _arrived(page, held_back["read"]).continue_()
         expect(row).not_to_have_class(working)
 
         # The toast gone, the row still offers it.
