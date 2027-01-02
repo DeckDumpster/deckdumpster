@@ -5216,6 +5216,49 @@ class CubeRepository:
             self.conn.execute(f"DELETE FROM {table} WHERE cube_id = ?", (cube_id,))
         return self.conn.execute("DELETE FROM cubes WHERE id = ?", (cube_id,)).rowcount > 0
 
+    # --- what the virtual table reads (services/table_cubes.py) ---
+
+    def table_listing(self) -> List[Dict[str, Any]]:
+        """{"id", "name", "packs", "cards"} of every cube, by name: how many packs, and
+        how many owned copies the cube holds in no pack.  One query."""
+        return sort_by_name([dict(r) for r in self.conn.execute(
+            """SELECT cu.id, cu.name,
+                      (SELECT COUNT(*) FROM cube_packs cp WHERE cp.cube_id = cu.id) AS packs,
+                      (SELECT COUNT(*) FROM cube_copies cc
+                         JOIN collection col ON col.id = cc.collection_id
+                        WHERE cc.cube_id = cu.id AND col.status = 'owned') AS cards
+                 FROM cubes cu""")])
+
+    def pack_names(self, cube_id: int) -> List[Dict[str, Any]]:
+        """{"id", "name", "description"} of each of the cube's packs, by deck id."""
+        return [dict(r) for r in self.conn.execute(
+            "SELECT d.id, d.name, d.description FROM cube_packs cp "
+            "JOIN decks d ON d.id = cp.deck_id WHERE cp.cube_id = ? ORDER BY d.id", (cube_id,))]
+
+    def owned_by_printing(self, cube_id: int) -> List[sqlite3.Row]:
+        """The owned copies the cube and its packs hold, counted by pack (NULL: no
+        pack), printing and finish, with what names and pictures the card.  ``back``
+        is the second face's picture, NULL for a printing with one.  By card name,
+        set, number and finish.  One query."""
+        return self.conn.execute(
+            """SELECT held.pack_id, p.printing_id, col.finish, COUNT(*) AS count,
+                      p.oracle_id, c.name, p.set_code, p.collector_number,
+                      p.number_sortable, p.rarity, c.type_line, c.mana_cost, c.cmc,
+                      c.colors, p.image_uri,
+                      json_extract(p.raw_json, '$.card_faces[1].image_uris.normal') AS back
+                 FROM (SELECT collection_id, NULL AS pack_id FROM cube_copies
+                        WHERE cube_id = ?
+                       UNION ALL
+                       SELECT dc.collection_id, cp.deck_id FROM cube_packs cp
+                         JOIN deck_cards dc ON dc.deck_id = cp.deck_id
+                        WHERE cp.cube_id = ?) held
+                 JOIN collection col ON col.id = held.collection_id AND col.status = 'owned'
+                 JOIN printings p ON p.printing_id = col.printing_id
+                 JOIN cards c ON c.oracle_id = p.oracle_id
+                GROUP BY held.pack_id, p.printing_id, col.finish
+                ORDER BY c.name, p.set_code, p.number_sortable, p.printing_id, col.finish""",
+            (cube_id, cube_id)).fetchall()
+
     # --- packs: decks the cube owns ---
 
     def packs(self, cube_id: int) -> List[Dict[str, Any]]:

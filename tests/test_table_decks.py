@@ -1,4 +1,5 @@
-"""``/api/play/decks``: what the virtual table's page reads of a person's own decks.
+"""``/api/play/decks``: what the virtual table's page reads of a person's own decks, and who
+may read it and ``/api/play/cubes`` (what those say is ``tests/test_table_cubes.py``'s).
 
 In-process over the real front door with two tenants, then once in a real browser
 from a page at a second origin.
@@ -21,6 +22,7 @@ from mtg_collector.asgi_app import create_app
 from mtg_collector.db import registry
 from mtg_collector.db.connection import open_connection
 from mtg_collector.db.schema import init_db
+from mtg_collector.table_access import TABLE_PATH
 from mtg_collector.tenancy import MultiTenantResolver, paths
 from tests.fake_oidc import FakeProvider
 from tests.live_server import serving_app
@@ -34,6 +36,12 @@ TABLE = "https://play.magic.test"
 ORIGINS = (TABLE, "https://other.magic.test", "https://evil.example", "http://play.magic.test",
            "null", None)
 LISTING, ONE = "/api/play/decks", "/api/play/decks/1"
+CUBES, CUBE = "/api/play/cubes", "/api/play/cubes/1"
+PATHS = (LISTING, ONE, CUBES, CUBE)
+
+
+def _add_cube(world):
+    world.run("INSERT INTO cubes (id, name, created_at, updated_at) VALUES (1, 'C', 'now', 'now')")
 
 
 @pytest.fixture
@@ -144,10 +152,11 @@ def test_another_person_sees_none_of_them(site, provider):
     assert site.get(ONE, headers=other).status_code == 404
 
 
-@pytest.mark.parametrize("path", [LISTING, ONE])
+@pytest.mark.parametrize("path", PATHS)
 @pytest.mark.parametrize("origin", ORIGINS)
 def test_only_the_tables_origin_may_read_signed_in_or_out(site, provider, path, origin):
     allowed = (TABLE, "true") if origin == TABLE else (None, None)
+    _add_cube(site.world)
     _, me = _session(site, provider)
 
     signed_in = _ask(site, path, origin, me)
@@ -176,7 +185,7 @@ def test_a_refused_sign_in_is_a_403_the_table_can_read(site, provider, email, gr
 
 def test_the_table_can_read_no_other_route(site, provider):
     _, me = _session(site, provider)
-    routes = [r for r in _declared_routes(site.app) if not r.startswith(LISTING)]
+    routes = [r for r in _declared_routes(site.app) if not TABLE_PATH.fullmatch(r)]
     assert len(routes) > 90  # positive control: the extraction found the surface
     # Some routes raise on a made-up id; that answer is a 500, asked like any other.
     client = TestClient(site.app, base_url=OWN, follow_redirects=False,
@@ -191,7 +200,7 @@ def test_the_table_can_read_no_other_route(site, provider):
                 assert _may_read(r) == (None, None), (method, route)
 
 
-@pytest.mark.parametrize("path", [LISTING, ONE])
+@pytest.mark.parametrize("path", PATHS)
 @pytest.mark.parametrize("setting", [None, "", "  "])
 def test_with_no_table_no_origin_may_read(site, provider, monkeypatch, path, setting):
     if setting is None:
@@ -220,7 +229,7 @@ _READ = """async url => {
 }"""
 
 
-def test_a_page_at_the_table_reads_both_and_a_page_elsewhere_neither(
+def test_a_page_at_the_table_reads_them_and_a_page_elsewhere_none(
         tmp_path, monkeypatch, provider):
     monkeypatch.delenv("MTGC_MULTITENANT", raising=False)
     db = str(tmp_path / "c.sqlite")
@@ -231,6 +240,7 @@ def test_a_page_at_the_table_reads_both_and_a_page_elsewhere_neither(
     world = World.__new__(World)
     world.path, world.number = db, 0
     _stock(world)
+    _add_cube(world)
     provider.person = {"sub": "u1", "email": "me@example.org", "groups": [GROUP]}
     handler = oidc.Oidc(oidc.load_config(env_for(provider)))
 
@@ -259,7 +269,13 @@ def test_a_page_at_the_table_reads_both_and_a_page_elsewhere_neither(
         status, deck = read(table, ONE)
         assert (status, deck["name"]) == (200, "Goblins")
         assert deck["list"].startswith("Commander\n1 Zzz Chief (TST) ")
+        assert read(table, CUBES) == [200, [{"id": 1, "name": "C", "packs": 0, "cards": 0}]]
+        status, cube = read(table, CUBE)
+        assert (status, cube["name"]) == (200, "C")
         assert read(table, "/api/decks") == "TypeError"
+        assert read(table, "/api/cubes") == "TypeError"
+        assert read(stranger, CUBES) == "TypeError"
+        assert read(stranger, CUBE) == "TypeError"
         assert read(stranger, LISTING) == "TypeError"
         assert read(stranger, ONE) == "TypeError"
         browser.close()

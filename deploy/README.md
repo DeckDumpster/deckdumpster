@@ -859,8 +859,9 @@ is `s3api list-objects-v2`.
 gives the list alone. The site calls nothing there: the deck rides in the link.
 
 The setting also lets a page at that address read a person's own decks, with their own
-sign-in cookie, from `GET /api/play/decks` and `GET /api/play/decks/{id}`. It may read
-nothing else here, and unset, no other site can read anything. The cookie is `SameSite=Lax`,
+sign-in cookie, from `GET /api/play/decks` and `GET /api/play/decks/{id}`, and their own
+cubes from `GET /api/play/cubes` and `GET /api/play/cubes/{id}`. It may read nothing else
+here, and unset, no other site can read anything. The cookie is `SameSite=Lax`,
 so the table has to share the site's domain (`*.dumpster.cards`).
 
 ## Friends and sharing
