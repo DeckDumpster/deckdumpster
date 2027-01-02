@@ -9,6 +9,7 @@ To run: uv run pytest tests/test_table_decks.py -v
 
 import dataclasses
 from contextlib import closing
+from urllib.parse import quote
 
 import pytest
 from playwright.sync_api import sync_playwright
@@ -107,25 +108,32 @@ def test_the_decks_with_cards_by_name_and_one_deck_as_play_sends_it(site, provid
     _, me = _session(site, provider)
 
     assert site.get(LISTING, headers=me).json() == {"player": "Goblin-Fan", "decks": [
-        {"id": 3, "name": "angels", "commander": None, "cards": 2, "half": False},
-        {"id": 1, "name": "Goblins", "commander": "Zzz Chief", "cards": 4, "half": False}]}
+        {"id": 3, "name": "angels", "commander": None, "cards": 2, "format": "standard",
+         "half": False},
+        {"id": 1, "name": "Goblins", "commander": "Zzz Chief", "cards": 4, "format": "commander",
+         "half": False}]}
     sent = site.get("/api/decks/1/play", headers=me).json()["list"]
-    assert site.get(ONE, headers=me).json() == {"name": "Goblins", "list": sent, "half": False}
+    assert site.get(ONE, headers=me).json() == {
+        "name": "Goblins", "list": sent, "format": "commander", "half": False}
     assert site.get(LISTING + "/99", headers=me).status_code == 404
 
 
-@pytest.mark.parametrize("fmt, theme, cards, cube, half", [
-    ("jumpstart", "Angels", 20, False, True),
-    ("jumpstart", None, 20, False, True),
-    (None, "Beginner Box - Allies", 20, False, True),
-    ("jumpstart", "Angels", 7, False, True),
-    ("jumpstart", "Angels", 20, True, True),
-    ("commander", None, 100, False, False),
-    ("standard", None, 60, False, False),
+@pytest.mark.parametrize("fmt, theme, cards, cube, half, told, part", [
+    ("jumpstart", "Angels", 20, False, True, "jumpstart", "&format=jumpstart&half=1"),
+    ("jumpstart", None, 20, False, True, "jumpstart", "&format=jumpstart&half=1"),
+    (None, "Beginner Box - Allies", 20, False, True, None, "&half=1"),
+    ("jumpstart", "Angels", 7, False, True, "jumpstart", "&format=jumpstart&half=1"),
+    ("jumpstart", "Angels", 20, True, True, "jumpstart", "&format=jumpstart&half=1"),
+    ("commander", None, 100, False, False, "commander", "&format=commander"),
+    ("standard", None, 60, False, False, "standard", "&format=standard"),
+    (None, None, 60, False, False, None, ""),
+    ("", None, 60, False, False, None, ""),
+    ("Kitchen & #1", None, 60, False, False, "Kitchen & #1", "&format=Kitchen%20%26%20%231"),
 ], ids=["jumpstart precon", "built jumpstart", "Beginner Box", "short of cards",
-        "cube's pack", "commander", "sixty cards"])
-def test_a_half_deck_says_so_in_both_reads_and_the_link(
-        site, provider, fmt, theme, cards, cube, half):
+        "cube's pack", "commander", "sixty cards", "no format", "empty format",
+        "typed format"])
+def test_both_reads_and_the_link_give_the_format_and_say_a_half(
+        site, provider, fmt, theme, cards, cube, half, told, part):
     _, me = _session(site, provider)
     # The Goblins deck, made into each kind.
     site.world.run("UPDATE decks SET format = ?, origin_theme = ?, is_precon = ? WHERE id = 1",
@@ -136,13 +144,14 @@ def test_a_half_deck_says_so_in_both_reads_and_the_link(
                        "VALUES (1, 'Cube', 'now', 'now')")
         site.world.run("INSERT INTO cube_packs (cube_id, deck_id) VALUES (1, 1)")
 
-    listed = {d["id"]: d["half"] for d in site.get(LISTING, headers=me).json()["decks"]}
-    assert listed == {1: half, 3: False}
-    assert site.get(ONE, headers=me).json()["half"] is half
+    listed = {d["id"]: (d["format"], d["half"])
+              for d in site.get(LISTING, headers=me).json()["decks"]}
+    assert listed == {1: (told, half), 3: ("standard", False)}
+    one = site.get(ONE, headers=me).json()
+    assert (one["format"], one["half"]) == (told, half)
     link = site.get("/api/decks/1/play", headers=me).json()["link"]
-    assert link.startswith(TABLE + "/deck#name=Goblins&list=")
-    assert link.endswith("&half=1") is half
-    assert link.count("&") == 1 + half
+    sent = quote(one["list"], safe="")
+    assert link == f"{TABLE}/deck#name=Goblins&list={sent}{part}"
 
 
 def test_another_person_sees_none_of_them(site, provider):
@@ -265,7 +274,8 @@ def test_a_page_at_the_table_reads_them_and_a_page_elsewhere_none(
         page.goto(f"{site_at}/auth/login?return_to=/health")
         status, listed = read(table, LISTING)
         assert (status, listed["decks"]) == (200, [
-            {"id": 1, "name": "Goblins", "commander": "Zzz Chief", "cards": 4, "half": False}])
+            {"id": 1, "name": "Goblins", "commander": "Zzz Chief", "cards": 4,
+             "format": "commander", "half": False}])
         status, deck = read(table, ONE)
         assert (status, deck["name"]) == (200, "Goblins")
         assert deck["list"].startswith("Commander\n1 Zzz Chief (TST) ")

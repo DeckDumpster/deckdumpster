@@ -21,7 +21,7 @@ from mtg_collector.native_reply import (
 )
 from mtg_collector.services.account_name import read_name
 from mtg_collector.services.card_reads import finish_deck_cards
-from mtg_collector.services.deck_text import is_half, play_deck, play_decks
+from mtg_collector.services.deck_text import play_deck, play_decks, table_facts
 
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
 
@@ -122,7 +122,7 @@ def table_deck(get_conn, deck_id: int):
     from mtg_collector.db.models import DeckRepository
     deck = DeckRepository(conn).get(deck_id)
     result = deck and {"name": deck["name"], "list": play_deck(conn, deck_id)["list"],
-                       "half": is_half(deck)}
+                       **table_facts(deck)}
     conn.close()
     if result is None:
         return Json({"error": "Deck not found"}, 404)
