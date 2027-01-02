@@ -137,7 +137,7 @@ def test_the_button_opens_the_table_with_the_list_the_tool_gives(world, visit, m
     link = urlsplit(popup.value.url)
     sent = parse_qs(link.fragment, strict_parsing=True)
     assert (link.path, link.query) == ("/deck", "")
-    assert sent == {"name": [name], "list": [_tool(world)["list"]]}
+    assert sent == {"name": [name], "list": [_tool(world)["list"]], "format": ["commander"]}
     assert "1 Cloud, Planet's Champion (TST)" in sent["list"][0]
     assert asked == [f"{TABLE}/deck"]  # the list stayed in the browser
     assert popup.value.url == _tool(world)["link"]
