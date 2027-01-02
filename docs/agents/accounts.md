@@ -118,7 +118,8 @@ are not checked. A test that signs in sends `Origin`.
 ## What the virtual table's page may read
 
 `GET /api/play/decks` and `GET /api/play/decks/{id}` answer the person's own decks to a
-page at `MTGC_TABLE_URL`. Each deck in both carries `half`: true for a half-deck, one
+page at `MTGC_TABLE_URL`. Each deck in both carries `format`, what the deck page's format
+menu stored (or the text a tool gave), null for none; and `half`: true for a half-deck, one
 shuffled together with another before it is played, which is a deck of format `jumpstart`
 or a precon whose `origin_theme` starts with `Beginner Box`, however many cards it has
 (`is_half`, `services/deck_text.py`).
