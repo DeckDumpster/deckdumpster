@@ -99,8 +99,18 @@ def table_url() -> str:
     return os.environ.get(ENV_TABLE_URL, "").strip().rstrip("/")
 
 
+def is_half(deck: dict) -> bool:
+    """Whether the deck is a half: shuffled together with another before it is played.
+
+    A jumpstart deck, or a Beginner Box precon, which MTGJSON types "Box Set"
+    and so has no format. The number of cards does not count.
+    """
+    return deck["format"] == "jumpstart" or bool(
+        deck["is_precon"] and (deck["origin_theme"] or "").startswith("Beginner Box"))
+
+
 def play_decks(conn) -> list[dict]:
-    """[{"id", "name", "commander", "cards"}] of the decks whose list has a card, by name.
+    """[{"id", "name", "commander", "cards", "half"}] of the decks whose list has a card, by name.
 
     ``commander`` is the first name under Commander, or None; ``cards`` counts
     the whole list.
@@ -113,7 +123,8 @@ def play_decks(conn) -> list[dict]:
         if cards:
             commander = min((key for key, n in zones["commander"].items() if n), default=None)
             decks.append({"id": deck["id"], "name": deck["name"],
-                          "commander": commander[0] if commander else None, "cards": cards})
+                          "commander": commander[0] if commander else None, "cards": cards,
+                          "half": is_half(deck)})
     return decks
 
 
@@ -121,7 +132,8 @@ def play_deck(conn, deck_id: int) -> dict | None:
     """{"list", "csv", "link"} of a deck, or None when there is no such deck.
 
     ``link`` is None when the site names no table or the list is empty. Both
-    values ride after the "#", so a browser sends neither to any server.
+    values ride after the "#", so a browser sends neither to any server. A
+    half's link ends in ``&half=1``.
     """
     repo = DeckRepository(conn)
     deck = repo.get(deck_id)
@@ -133,4 +145,6 @@ def play_deck(conn, deck_id: int) -> dict | None:
     link = None
     if table and text:
         link = f"{table}/deck#name={quote(deck['name'], safe='')}&list={quote(text, safe='')}"
+        if is_half(deck):
+            link += "&half=1"
     return {"list": text, "csv": _csv(zones), "link": link}
