@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><title>deckdumpster — mock-up</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css"><link rel="stylesheet" href="/static/tokens.css"><link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. */
+.body { padding: var(--space-4) var(--space-4) var(--space-12); max-width: 1200px; display: grid; gap: var(--space-4); }
+.body > * { min-width: 0; }
+.body h2 { margin: 0; font-size: var(--text-md); display: flex; gap: var(--space-2); align-items: baseline; } .body h2 .muted { font-weight: var(--weight); font-size: var(--text-sm); }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+.phead .stats a { color: var(--text); }
+/* What has happened to a deck or a draft, with what is still to come faint. */
+.track { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--text-xs); color: var(--text-muted); }
+.track li { display: flex; gap: var(--space-2); align-items: center; } .track li + li::before { content: "→"; opacity: .6; }
+.track .now { color: var(--text); font-weight: var(--weight-strong); } .track .later { opacity: .5; }
+/* A row that is a link: what it is, whose, and its state. */
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li + li { border-top: 1px solid var(--border); }
+.rows .row { display: grid; grid-template-columns: var(--cols); gap: var(--space-1) var(--space-4); align-items: center; min-height: 52px; padding: var(--space-2) var(--space-3); color: inherit; text-decoration: none; }
+.rows .row > * { min-width: 0; overflow-wrap: anywhere; } .rows small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.rows .row b { font-weight: var(--weight-strong); } .rows .end { text-align: right; }
+@media (hover: hover) { .rows a.row:hover { background: var(--surface-2); } }
+.drafts { --cols: 1.3fr 2fr 110px 110px; } .games { --cols: 110px 1.4fr 2fr 130px; } .decklist { --cols: 1.6fr 1.3fr 120px 100px; }
+.badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.badge-other { background: color-mix(in srgb, var(--other) 16%, transparent); color: var(--other); }
+.badge-plain { background: var(--surface-2); color: var(--text-muted); }
+/* A draft's decks, side by side. */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: var(--space-3); }
+.deckbox { padding: var(--space-3) var(--space-4); display: grid; gap: var(--space-2); align-content: start; }
+.deckbox header { display: flex; gap: var(--space-2); align-items: center; } .deckbox header h3 { margin: 0; flex: 1; font-size: var(--text-md); min-width: 0; overflow-wrap: anywhere; } .deckbox p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.deckbox .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.faces { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-1); } .faces img { width: 100%; aspect-ratio: 626/457; object-fit: cover; border-radius: var(--radius-sm); display: block; }
+/* Packs: a tile each, and the one that is open. */
+.packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: var(--space-3); }
+.packt { display: grid; padding: 0; text-align: left; font: inherit; color: inherit; overflow: hidden; cursor: pointer; } .packt[aria-pressed="true"] { outline: 2px solid var(--accent); } .packt:disabled { cursor: default; }
+.packt img, .packt .seal { display: block; width: 100%; height: 84px; object-fit: cover; background: var(--surface-2); } .packt .seal { display: grid; place-items: center; color: var(--text-muted); font-size: var(--text-sm); }
+.packt span { padding: var(--space-2) var(--space-3); } .packt small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.openp { padding: var(--space-3) var(--space-4); display: grid; gap: var(--space-3); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: var(--space-3) var(--space-2); }
+.cards figure { margin: 0; } .cards img { width: 100%; aspect-ratio: 488/680; border-radius: 5%; display: block; background: var(--surface-2); } .cards figcaption { margin-top: var(--space-1); display: flex; justify-content: center; }
+.cards .out img { opacity: .5; }
+.seg { justify-self: start; max-width: 100%; }
+.lst { columns: 3 240px; column-gap: var(--space-6); padding: var(--space-3) var(--space-4); } .lst section { break-inside: avoid; margin-bottom: var(--space-3); } .lst h3 { margin: 0 0 var(--space-1); font-size: var(--text-xs); color: var(--text-muted); } .lst div { display: flex; gap: var(--space-2); min-height: 26px; align-items: center; } .lst div > span:nth-child(2) { flex: 1; min-width: 0; }
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); } .halves a { display: grid; overflow: hidden; color: inherit; text-decoration: none; } .halves img { width: 100%; height: 180px; object-fit: cover; object-position: 50% 20%; } .halves span { padding: var(--space-2) var(--space-3); }
+.note { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.mockbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-4); background: var(--surface-2); border-bottom: 1px dashed var(--border); font-size: var(--text-xs); color: var(--text-muted); } .mockbar .seg { background: var(--bg); }
+@media (max-width: 599px) {
+  .body { padding: var(--space-3); } .phead { flex-wrap: wrap; } .phead .actions { width: 100%; } .phead .actions .btn:not(.btn-icon) { display: inline-flex; flex: 1; }
+  .rows .row { grid-template-columns: minmax(0, 1fr) auto; } .rows .row > .wide { grid-column: 1 / -1; grid-row: 2; } .drafts .row > .wide { grid-column: 1; } .drafts .row > .end { grid-column: 2; grid-row: 2; }
+  .packs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); } .packt img, .packt .seal { height: 60px; } .packt span { padding: var(--space-1) var(--space-2); }
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+</style></head>
+<body><div class="site"></div><div id="app"></div>
+<script src="/static/components.js"></script><script src="/mock.js"></script></body></html>
