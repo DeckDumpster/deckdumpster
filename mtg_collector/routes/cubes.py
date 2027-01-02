@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from mtg_collector.native_reply import Json, params, parse_body, respond, tenant_opener
 from mtg_collector.services.card_reads import card_details
+from mtg_collector.services.table_cubes import table_cube, table_cubes
 
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
 
@@ -153,11 +154,36 @@ def _cubes_dispatch(repo, method, cid, action, oracle_id, body, packs=None, q=No
     return 200, cube_page(repo, cid)
 
 
+def table_listing(get_conn):
+    conn = get_conn()
+    cubes = table_cubes(conn)
+    conn.close()
+    return Json(cubes)
+
+
+def table_read(get_conn, cube_id: int):
+    conn = get_conn()
+    cube = table_cube(conn, cube_id)
+    conn.close()
+    if cube is None:
+        return Json({"error": "Cube not found"}, 404)
+    return Json(cube)
+
+
 # ===== Native routes =====
 
 def create_router(db_path: str) -> APIRouter:
     router = APIRouter()
     get_conn = tenant_opener(db_path)
+
+    # What the virtual table's own page reads (table_access.py).
+    @router.get("/api/play/cubes")
+    def play_listing(request: Request):
+        return respond(request, table_listing(get_conn))
+
+    @router.get("/api/play/cubes/{cube_id:int}")
+    def play_read(request: Request, cube_id: int):
+        return respond(request, table_read(get_conn, cube_id))
 
     @router.api_route("/api/cubes", methods=_METHODS)
     @router.api_route("/api/cubes{rest:path}", methods=_METHODS)

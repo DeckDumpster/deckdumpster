@@ -1,4 +1,4 @@
-"""The virtual table's page may read two addresses here, and nothing else.
+"""The virtual table's page may read a person's decks and cubes here, and nothing else.
 
 The page is at another origin (``MTGC_TABLE_URL``) and asks with the person's own
 sign-in cookie. A browser lets it read an answer only when the answer names that
@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from mtg_collector.services.deck_text import table_url
 
-TABLE_PATH = re.compile(r"/api/play/decks(/[0-9]+)?")
+TABLE_PATH = re.compile(r"/api/play/(decks|cubes)(/[0-9]+)?")
 
 
 class TableAccessMiddleware:

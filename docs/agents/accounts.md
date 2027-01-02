@@ -121,10 +121,18 @@ are not checked. A test that signs in sends `Origin`.
 page at `MTGC_TABLE_URL`. Each deck in both carries `half`: true for a half-deck, one
 shuffled together with another before it is played, which is a deck of format `jumpstart`
 or a precon whose `origin_theme` starts with `Beginner Box`, however many cards it has
-(`is_half`, `services/deck_text.py`). `table_access.py` is the only place a response names another
-origin as allowed to read it, and only on those two paths; nothing is added for any other.
-Signed out they answer 401, never the redirect to sign-in. `tests/test_table_decks.py` is
-the gate.
+(`is_half`, `services/deck_text.py`).
+
+`GET /api/play/cubes` and `GET /api/play/cubes/{id}` answer the person's own cubes, in the
+shape "The cube, from deckdumpster" in DeckDumpster/remote-magic `docs/drafting.md` sets
+(`services/table_cubes.py`): owned copies only, by printing and finish, in the cube's packs
+or in none, each with the number a draft may deal. No price, order, purchase, other holder
+or other cube; an id that is not one of the person's cubes is a 404.
+
+`table_access.py` is the only place a response names another origin as allowed to read it,
+and only on those four paths; nothing is added for any other. Signed out they answer 401,
+never the redirect to sign-in. `tests/test_table_decks.py` and `tests/test_table_cubes.py`
+are the gate.
 
 ## Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 
