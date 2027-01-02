@@ -71,6 +71,9 @@ class SingleTenantResolver:
     def resolve(self, scope) -> TenantId:
         return self._tenant
 
+    def resolve_owner(self, sub: str) -> TenantId:
+        return self._tenant
+
 
 class Forbidden(Exception):
     """A verified identity that no tenant claims: a 403 that names the fix."""
@@ -119,6 +122,21 @@ class MultiTenantResolver:
     def machine_bound(self, client: str) -> bool:
         """True when the registry binds this machine client to a tenant."""
         return self._machine_database_id(client) is not None
+
+    def resolve_owner(self, sub: str) -> TenantId:
+        """Resolve a cube owner's OIDC subject to their active TenantId."""
+        from mtg_collector.db import registry
+
+        if self._oidc is None:
+            raise Forbidden("unknown account")
+        conn = registry.open_registry(self._registry_path, create=False)
+        try:
+            database_id = registry.resolve_subject_tenant(conn, self._oidc.cfg.issuer, sub)
+        finally:
+            conn.close()
+        if database_id is None:
+            raise Forbidden("unknown account")
+        return TenantId(database_id, _mint=_MINT)
 
     @staticmethod
     def _access_token(scope):

@@ -1,8 +1,10 @@
 """A redeploy brings a filled oidc.env up to the keys the code needs (sp-oqatp3)."""
 
 import importlib.util
+import os
 import re
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -163,11 +165,70 @@ def test_the_table_has_exactly_the_keys_oidc_env_sh_writes():
     assert set(written) == set(keys.KEYS)
     # A derived value is spelled in both places; they must not drift apart.
     for key, derive in keys.KEYS.items():
-        if derive is not keys.NEEDS_SECRET:
+        if callable(derive):
             # `health` is the script's kept-or-default-0 variable.
             expected = written[key].replace("${host}", "magic.example").replace("${health}", "0")
             assert derive("magic.example") == expected, key
     assert "health=${health:-0}\n" in script
+
+
+@pytest.mark.parametrize("line", ["", "MTGC_TABLE_KEY=\n", "MTGC_TABLE_KEY=   \n"])
+def test_a_missing_or_blank_optional_table_key_still_succeeds(tmp_path, line):
+    text = fixture_text() + "MTGC_MCP_RESOURCE=https://magic.example/mcp\n" + line
+    path = write_env(tmp_path, text)
+    before = snapshot(path)
+
+    keys.converge(path, "prod")
+
+    assert snapshot(path) == before
+
+
+def test_oidc_env_sh_writes_table_key_without_printing_it_and_handles_missing_secret(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    secret_val = "table-super-secret-value-9876543210"
+    aws = bin_dir / "aws"
+    aws.write_text(
+        "#!/bin/sh\n"
+        "for arg in \"$@\"; do\n"
+        "  case \"$arg\" in\n"
+        "    */oidc) echo '{\"MTGC_OIDC_CLIENT_ID\":\"i\",\"MTGC_OIDC_CLIENT_SECRET\":\"s\"}'; exit 0 ;;\n"
+        "    */cdn-check) echo '{\"MTGC_CDN_CHECK_CLIENT_ID\":\"c\",\"MTGC_CDN_CHECK_CLIENT_SECRET\":\"d\"}'; exit 0 ;;\n"
+        "    */table)\n"
+        "      if [ \"$HAS_TABLE\" = 1 ]; then\n"
+        f"        echo '{{\"MTGC_TABLE_KEY\":\"{secret_val}\"}}'\n"
+        "        exit 0\n"
+        "      else\n"
+        "        echo 'An error occurred (ResourceNotFoundException) when calling GetSecretValue' >&2\n"
+        "        exit 254\n"
+        "      fi\n"
+        "      ;;\n"
+        "  esac\n"
+        "done\n"
+        "exit 1\n"
+    )
+    aws.chmod(0o755)
+    base_env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+    # With the table key in Secrets Manager: written to oidc.env (0600) and never printed.
+    res = subprocess.run(
+        ["bash", str(DEPLOY_DIR / "oidc-env.sh"), "prod", "magic.example"],
+        check=True, capture_output=True, text=True, timeout=30,
+        env={**base_env, "HAS_TABLE": "1"})
+    out = res.stdout + res.stderr
+    assert secret_val not in out
+    assert secret_val[:8] not in out
+    env_file = tmp_path / ".config" / "mtgc" / "prod" / "oidc.env"
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+    assert f"MTGC_TABLE_KEY={secret_val}\n" in env_file.read_text()
+
+    # Without the table secret in Secrets Manager: succeeds with blank MTGC_TABLE_KEY.
+    res2 = subprocess.run(
+        ["bash", str(DEPLOY_DIR / "oidc-env.sh"), "prod", "magic.example"],
+        check=True, capture_output=True, text=True, timeout=30,
+        env={**base_env, "HAS_TABLE": "0"})
+    assert secret_val not in res2.stdout + res2.stderr
+    assert "MTGC_TABLE_KEY=\n" in env_file.read_text()
 
 
 def test_cli_resolves_the_instance_file_under_home(tmp_path, monkeypatch, capsys):

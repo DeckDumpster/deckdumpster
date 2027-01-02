@@ -49,7 +49,11 @@ from mtg_collector.routes import sealed as sealed_routes
 from mtg_collector.routes import settings as settings_routes
 from mtg_collector.routes import views as views_routes
 from mtg_collector.routes import wishlist as wishlist_routes
-from mtg_collector.table_access import TableAccessMiddleware
+from mtg_collector.table_access import (
+    TABLE_WRITE_PATH,
+    TableAccessMiddleware,
+    table_write_refusal,
+)
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
 
 # The only routes served without an identity in multi-tenant mode: ops probes
@@ -87,6 +91,19 @@ class TenantMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
+            return
+        if scope["type"] == "http" and TABLE_WRITE_PATH.fullmatch(scope["path"]):
+            refusal = table_write_refusal(scope)
+            if refusal is not None:
+                status, detail = refusal
+                if self.multi:
+                    await self._refuse(send, status, detail)
+                else:
+                    await JSONResponse({"error": detail}, status_code=status)(
+                        scope, receive, send)
+                return
+            scope["mtgc.table_writer"] = True
+            await self.app(scope, receive, self._private(send) if self.multi else send)
             return
         # An access token OidcMiddleware admitted: accepted once a tenant is bound.
         bearer = scope.get("mtgc.bearer_user")
@@ -178,9 +195,9 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
             yield
 
     # No /docs, /redoc or /openapi.json: those paths are 404 like any other.
+    resolved = resolver or SingleTenantResolver()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.add_middleware(TenantMiddleware, resolver=resolver or SingleTenantResolver(),
-                       multi=multi)
+    app.add_middleware(TenantMiddleware, resolver=resolved, multi=multi)
     if oidc is not None:
         # Added last, so outermost: no human path reaches the tenant layer unsigned.
         also = getattr(resolver, "carries_valid_access", None) if multi else None
@@ -203,7 +220,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(cubes_routes.create_router(db_path))
     app.include_router(deck_builder_routes.create_router(db_path))
     app.include_router(decks_routes.create_router(db_path))
-    app.include_router(drafts_routes.create_router(db_path))
+    app.include_router(drafts_routes.create_router(db_path, resolver=resolved))
     app.include_router(friends_routes.create_router(db_path))
     app.include_router(ingest_routes.create_router(db_path))
     app.include_router(jumpstart_routes.create_router(db_path))

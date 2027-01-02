@@ -17,9 +17,11 @@ from pathlib import Path
 
 REDIRECT_KEY = "MTGC_OIDC_REDIRECT_URL"
 NEEDS_SECRET = None
+OPTIONAL_SECRET = object()
 
 # Every key oidc-env.sh writes: a function of the host for one this can derive,
-# NEEDS_SECRET for one only oidc-env.sh can set.
+# NEEDS_SECRET for one only oidc-env.sh can set, OPTIONAL_SECRET for one an
+# instance may omit (the writing routes it unlocks answer 404 without it).
 KEYS = {
     "MTGC_OIDC_ISSUER": lambda host: "https://id.gantt.pub",
     "MTGC_OIDC_CLIENT_ID": NEEDS_SECRET,
@@ -31,6 +33,7 @@ KEYS = {
     "MTGC_AUTOMATION_TOKEN": NEEDS_SECRET,
     "MTGC_MACHINE_CLIENTS": NEEDS_SECRET,
     "MTGC_HEALTH_REQUIRE_AUTH": lambda host: "0",
+    "MTGC_TABLE_KEY": OPTIONAL_SECRET,
 }
 
 
@@ -73,7 +76,7 @@ def converge(path, instance):
             f"  bash deploy/oidc-env.sh {instance} {host or '<host>'}"
         )
 
-    added = [k for k in KEYS if k not in settings]
+    added = [k for k, derive in KEYS.items() if callable(derive) and k not in settings]
     if not added:
         return
     if not original.endswith(b"\n"):
