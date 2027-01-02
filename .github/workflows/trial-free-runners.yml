@@ -1,0 +1,34 @@
+# A trial, on this branch only: each test tier on a free GitHub-hosted runner. Posts no status, lands nothing.
+name: Trial free runners
+on:
+  push:
+    branches: [trial/free-runners]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  tier:
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [lint, unit, integration, ui]
+    name: trial ${{ matrix.tier }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: nproc; free -g; df -h /
+      - run: bash deploy/runner-deps.sh
+      - run: bash deploy/ci.sh
+        env:
+          MTGC_CI_RUNNER: ${{ runner.name }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DECKDUMP_CI_TIERS: ${{ matrix.tier }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trial-timings-${{ matrix.tier }}
+          path: ci-timings/
+          if-no-files-found: ignore
