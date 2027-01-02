@@ -179,7 +179,7 @@ def _others(conn, draft: _Draft) -> list[tuple[str, _Draft, Counter]]:
         return []
     found = []
     for record in DraftRepository(conn).of_cube(draft.cube.id):
-        if record["id"] == draft.record["id"]:
+        if record["id"] == draft.record["id"] or record.get("state") == "under_way":
             continue
         other = _Draft(conn, record, draft.cube)
         out = other.out()
@@ -250,6 +250,8 @@ def pull_list(conn, draft_id: int, *, back: bool = False, seat: int | None = Non
     record = DraftRepository(conn).get(draft_id)
     if record is None:
         return None
+    if record.get("state") == "under_way":
+        raise ValueError("This draft is still under way.")
     cube = _Cube(conn, record["cube_id"])
     draft = _Draft(conn, record, cube)
     if seat is not None and seat not in {p["seat"] for p in draft.players}:
@@ -328,6 +330,8 @@ def tick(conn, draft_id: int, line: str, ticked: bool, *, back: bool = False,
     record = repo.get(draft_id)
     if record is None:
         return None
+    if record.get("state") == "under_way":
+        raise ValueError("This draft is still under way.")
     draft = _Draft(conn, record, _Cube(conn, record["cube_id"]))
     wants, have = {}, 0
     if line.startswith("lands:") and not back:

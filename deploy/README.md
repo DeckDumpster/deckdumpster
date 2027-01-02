@@ -1452,6 +1452,8 @@ A redeploy brings a filled `oidc.env` up to date (`deploy/oidc_env_keys.py`). It
 any missing key it can derive without the secret store (`MTGC_OIDC_ISSUER`,
 `MTGC_OIDC_REQUIRED_GROUP`, `MTGC_HEALTH_REQUIRE_AUTH`, and `MTGC_MCP_RESOURCE` from the
 host in `MTGC_OIDC_REDIRECT_URL`), leaves existing lines as they are, and logs the names it
-added. If a key that needs a secret is missing, or the redirect URL is absent or malformed,
+added. Optional keys (`MTGC_TABLE_KEY`, read by `oidc-env.sh` from
+`mtgc/<instance>/table` when present) may be absent or blank without blocking deploy. If a
+required secret key is missing, or the redirect URL is absent or malformed,
 `deploy.sh` fails before the restart and names the command to run:
 `bash deploy/oidc-env.sh <instance> <host>`. The scaffold, with nothing set, is left alone.

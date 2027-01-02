@@ -11,7 +11,7 @@ from mtg_collector.db.enrich import (
     enrich_price_joins,
 )
 
-SCHEMA_VERSION = 76
+SCHEMA_VERSION = 77
 
 
 class SchemaIntegrityError(Exception):
@@ -1098,9 +1098,10 @@ END;
 
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + HOLDINGS_OUTBOX_SQL
 
-# A finished draft saved as decks.  The record names its cube, group and decks by id, so
+# Drafts and their packs.  The record names its cube, group and decks by id, so
 # any of them may be renamed; the triggers forget one that is deleted, without foreign
-# keys, which split-DB mode runs without.  A player with no deck_id had it deleted.
+# keys, which split-DB mode runs without.  A player with no deck_id has none (or had it
+# deleted).  Packs are records of the cut and never hold, assign or move a copy.
 DRAFTS_SQL = """
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1110,9 +1111,12 @@ CREATE TABLE IF NOT EXISTS drafts (
     made TEXT NOT NULL,
     name TEXT NOT NULL,
     group_id INTEGER,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'over' CHECK (state IN ('under_way', 'over', 'abandoned')),
+    rev INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_drafts_group ON drafts(group_id);
+CREATE INDEX IF NOT EXISTS idx_drafts_cube ON drafts(cube_id);
 CREATE TABLE IF NOT EXISTS draft_players (
     draft_id INTEGER NOT NULL REFERENCES drafts(id),
     seat INTEGER NOT NULL,
@@ -1123,8 +1127,39 @@ CREATE TABLE IF NOT EXISTS draft_players (
     -- the cube ({name: count}; the rest of a deck's are not from it) and the packs' names.
     drafted_lands TEXT NOT NULL DEFAULT '{}',
     pack_names TEXT NOT NULL DEFAULT '{}',   -- {pack deck id: name}
+    is_bot INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1)),
     PRIMARY KEY (draft_id, seat)
 );
+CREATE TABLE IF NOT EXISTS draft_packs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    draft_id INTEGER NOT NULL REFERENCES drafts(id),
+    number INTEGER NOT NULL CHECK (number >= 1),
+    round INTEGER NOT NULL CHECK (round >= 1),
+    seat INTEGER,
+    state TEXT NOT NULL CHECK (state IN ('sealed', 'drafted', 'unused')),
+    UNIQUE (draft_id, number)
+);
+CREATE INDEX IF NOT EXISTS idx_draft_packs_draft ON draft_packs(draft_id);
+CREATE TABLE IF NOT EXISTS draft_pack_cards (
+    pack_id INTEGER NOT NULL REFERENCES draft_packs(id),
+    position INTEGER NOT NULL CHECK (position >= 0),
+    printing_id TEXT NOT NULL,
+    finish TEXT NOT NULL,
+    taken_by INTEGER,
+    pick INTEGER CHECK (pick IS NULL OR pick >= 1),
+    CHECK ((taken_by IS NULL) = (pick IS NULL)),
+    PRIMARY KEY (pack_id, position)
+);
+CREATE TABLE IF NOT EXISTS draft_half_decks (
+    draft_id INTEGER NOT NULL REFERENCES drafts(id),
+    position INTEGER NOT NULL CHECK (position >= 0),
+    deck_id INTEGER,
+    source_deck_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    taken_by INTEGER,
+    PRIMARY KEY (draft_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_draft_half_decks_deck ON draft_half_decks(deck_id);
 -- A pull list's ticks: how many of a seat's copies a ticked line covered, Pull (putback 0)
 -- and Put back (1) apart.  `line` is the card's oracle_id, "pack:<id>" or "lands:<seat>".
 CREATE TABLE IF NOT EXISTS draft_ticks (
@@ -1140,6 +1175,11 @@ CREATE TRIGGER IF NOT EXISTS draft_players_follow_deck_delete
 BEFORE DELETE ON decks
 BEGIN
     UPDATE draft_players SET deck_id = NULL WHERE deck_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS draft_half_decks_follow_deck_delete
+BEFORE DELETE ON decks
+BEGIN
+    UPDATE draft_half_decks SET deck_id = NULL WHERE deck_id = OLD.id;
 END;
 CREATE TRIGGER IF NOT EXISTS drafts_follow_group_delete
 BEFORE DELETE ON deck_groups
@@ -1507,6 +1547,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v74_to_v75(conn)
         if current < 76:
             _migrate_v75_to_v76(conn)
+        if current < 77:
+            _migrate_v76_to_v77(conn)
 
     # Record schema version
     conn.execute(
@@ -3712,6 +3754,29 @@ def _migrate_v72_to_v73(conn: sqlite3.Connection):
         "CREATE INDEX IF NOT EXISTS idx_printings_flavor_name"
         " ON printings(flavor_name, printing_id) WHERE flavor_name IS NOT NULL"
     )
+
+
+def _migrate_v76_to_v77(conn: sqlite3.Connection):
+    """Draft state, revision, bot seats, packs and laid-out half-decks.
+    The catalogue file holds no drafts."""
+    def columns(table):
+        return {r[1] for r in conn.execute(f"PRAGMA main.table_info({table})")}
+
+    if not columns("drafts"):
+        return
+    if "state" not in columns("drafts"):
+        conn.execute(
+            "ALTER TABLE drafts ADD COLUMN state TEXT NOT NULL DEFAULT 'over' "
+            "CHECK (state IN ('under_way', 'over', 'abandoned'))"
+        )
+    if "rev" not in columns("drafts"):
+        conn.execute("ALTER TABLE drafts ADD COLUMN rev INTEGER NOT NULL DEFAULT 0")
+    if "is_bot" not in columns("draft_players"):
+        conn.execute(
+            "ALTER TABLE draft_players ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0 "
+            "CHECK (is_bot IN (0, 1))"
+        )
+    conn.executescript(DRAFTS_SQL)
 
 
 def _migrate_v75_to_v76(conn: sqlite3.Connection):

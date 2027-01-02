@@ -17,6 +17,7 @@ from mtg_collector.asgi_app import create_app
 from mtg_collector.db import registry
 from mtg_collector.db.connection import open_connection
 from mtg_collector.db.schema import init_db
+from mtg_collector.table_access import TABLE_WRITE_PATH
 from mtg_collector.tenancy import MultiTenantResolver
 from tests.fake_oidc import FakeProvider
 from tests.live_server import serving_app
@@ -90,7 +91,10 @@ def _credentials(client, provider):
 
 def test_a_change_from_elsewhere_is_refused_on_every_route(site, provider, tmp_path):
     credentials = _credentials(site, provider)
-    routes = [r for r in _declared_routes(site.app) if r not in oidc.PUBLIC_PATHS]
+    # The table's writing routes never accept cookies or Access tokens (404 without the
+    # table key, 401 with it), so they are not CSRF-gated cookie routes.
+    routes = [r for r in _declared_routes(site.app)
+              if r not in oidc.PUBLIC_PATHS and not TABLE_WRITE_PATH.fullmatch(r)]
     assert len(routes) > 90  # positive control: the extraction found the surface
     # Each tenant has a database with something to lose before the snapshot.
     for who in credentials[:2]:

@@ -13,8 +13,9 @@ _VIEW = {"id": _ID, "back": _BOOL, "seat": {"type": "integer", "minimum": 0, "ma
 
 
 def _list_drafts(tenant: _Tenant, args: dict) -> dict:
+    cube_id = int(args["cube_id"]) if args.get("cube_id") is not None else None
     with tenant.transaction() as conn:
-        return {"drafts": DraftRepository(conn).list_all()}
+        return {"drafts": DraftRepository(conn).list_all(cube_id=cube_id)}
 
 
 def _get_draft(tenant: _Tenant, args: dict) -> dict:
@@ -57,12 +58,18 @@ def _tick_pull_list(tenant: _Tenant, args: dict) -> dict:
 TOOLS = (
     ToolSpec(
         "list_drafts",
-        "The finished drafts of the user's cubes saved as decks, newest first: each with its "
-        "name (its deck group's), cube, kind, date (made) and players, each player with "
-        "their packs (pack deck ids) and deck (deck_id and deck_name, null once deleted). "
-        "A draft is saved from the virtual table's link, on the /draft page.",
-        _object(), _list_drafts),
-    ToolSpec("get_draft", "One saved draft, as list_drafts gives it.", _DRAFT_ID, _get_draft),
+        "Drafts of the user's cubes, newest first (optionally filtered by cube_id): each "
+        "with its name, cube, kind, date (made), state (under_way, over, abandoned), "
+        "players (each with seat, name, bot, packs, deck_id and deck_name), pack summaries "
+        "(number, round, seat, state, card_count — never cards), and half_decks laid out "
+        "for a pack draft (deck_id, name, taken_by).",
+        _object({"cube_id": _ID}), _list_drafts),
+    ToolSpec(
+        "get_draft",
+        "One draft with its packs (or half_decks for a pack draft). While under_way, "
+        "packs are sealed and carry no cards (cards is null); once over or abandoned, "
+        "each pack carries its cards with printing, finish, taken_by seat and pick.",
+        _DRAFT_ID, _get_draft),
     ToolSpec(
         "get_pull_list",
         "What to take out of the cube for a saved draft's decks. A card draft has a line a "
