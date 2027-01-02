@@ -17,7 +17,7 @@ from mtg_collector.db.connection import open_connection
 from mtg_collector.db.schema import init_db
 from tests.fake_oidc import FakeProvider
 from tests.live_server import serving_app
-from tests.test_deck_status_filter import World
+from tests.test_deck_status_filter import World, browser  # noqa: F401 (fixture)
 from tests.test_drafts import draft, link, player, stock
 from tests.test_isolation_gate import STATIC
 from tests.test_oidc_signin import GROUP, env_for
@@ -49,7 +49,7 @@ def site(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def open_page(browser):
+def open_page(browser):  # noqa: F811
     contexts, errors = [], []
 
     def open_(viewport):

@@ -301,7 +301,7 @@ def test_a_drafts_deck_takes_no_copies_and_records_none_an_ordinary_deck_does(wo
     mine = deck_id(world, "Ana's deck")
     ordinary = call(world, "POST", "/api/decks", {"name": "Ordinary", "state": "ready"}, 201)["id"]
     for at in (mine, ordinary):
-        call(world, "PUT", f"/api/decks/{at}/expected",
+        call(world, "POST", f"/api/decks/{at}/expected",
              {"cards": [{"printing_id": "ogre", "quantity": 1}]})
 
     for path in ("materialize", "acquire"):

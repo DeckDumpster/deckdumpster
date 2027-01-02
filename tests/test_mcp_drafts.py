@@ -15,7 +15,7 @@ EXPECTED_TOOLS = {"list_drafts", "get_draft", "delete_draft"}
 def _saved(world):
     """A draft of one of alice's cubes, saved; returns (draft id, deck id)."""
     printing = world.one["printing_id"]
-    cube = world.ok("create_cube", name="Innistrad")["id"]
+    cube = world.ok("create_cube", name="Innistrad")["cube"]["id"]
     with closing(open_connection(world.db)) as conn:
         done = save_draft(conn, {
             "v": 1, "draft": "d1", "cube": cube, "kind": "booster", "made": "2027-01-01",
