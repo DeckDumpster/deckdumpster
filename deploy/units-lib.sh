@@ -182,6 +182,8 @@ mtgc_scaffold_access_env() {
 #MTGC_SHARING=1
 # The virtual table a deck page's "Play this deck" opens. Unset: no button.
 #MTGC_TABLE_URL=https://play.dumpster.cards
+# Saving the table's finished drafts as decks (/draft). On unless set to off.
+#MTGC_DRAFTS=off
 EOF
     chmod 600 "$file"
 }

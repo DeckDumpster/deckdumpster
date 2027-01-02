@@ -864,6 +864,12 @@ cubes from `GET /api/play/cubes` and `GET /api/play/cubes/{id}`. It may read not
 here, and unset, no other site can read anything. The cookie is `SameSite=Lax`,
 so the table has to share the site's domain (`*.dumpster.cards`).
 
+## Saved drafts
+
+`/draft` saves the virtual table's finished drafts as decks, and is on unless the instance's
+`access.env` sets `MTGC_DRAFTS=off`, which hides the page and refuses the saving. Drafts
+already saved stay.
+
 ## Friends and sharing
 
 `MTGC_SHARING=1` in the instance's `access.env` turns friends on (multi-tenant only);

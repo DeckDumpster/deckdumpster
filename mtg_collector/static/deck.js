@@ -177,7 +177,8 @@
     const legal = !VALID.checked ? '' : VALID.valid ? `<span class="ok" title="Every card is legal in ${esc(fmt || d.format)}">✓ Legal</span>`
       : `<button type="button" class="linkbtn bad" data-tab="stats">${VALID.problems.length} not legal</button>`;
     const facts = `<span><b class="num">${n}</b>${size ? `<span class="not-phone"> of ${size}</span>` : ''} cards</span><span><b class="num">${money(d.total_value)}</b></span>
-      ${legal}${d.deck_group ? `<a id="group" href="/deck-groups/${d.deck_group_id}">${esc(d.deck_group)}</a>` : ''}`;
+      ${legal}${d.deck_group && !(d.draft_id && d.deck_group_id === d.draft_group_id) ? `<a id="group" href="/deck-groups/${d.deck_group_id}">${esc(d.deck_group)}</a>` : ''}${
+      !d.draft_id ? '' : d.draft_group_id ? `<a id="draft" href="/deck-groups/${d.draft_group_id}">From ${esc(d.draft_name)}</a>` : `<span id="draft">From ${esc(d.draft_name)}</span>`}`;
     const led = d.format === 'commander';
     $('titles').innerHTML = DD.deckTitle({ deck: d, facts, open: led && COMMANDER ? `data-i="${COMMANDER.i}"` : '',
       commander: led && COMMANDER ? { ...COMMANDER, colors: arr(COMMANDER.color_identity) } : null,
@@ -396,8 +397,8 @@
     return panel(`${present.length}/${present.length + missing.length} present, ${missing.length} missing, ${extra.length} extra`,
       scryfall
       + block('Present', present, c => `<div class="listrow"><span>${DD.cardName(c)}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
-      + block('Missing', missing, c => `<div class="listrow"><span>${DD.cardName(c, c.locations.map(l => `<button type="button" class="tag location-tag" data-reassemble="${l.collection_id}">${esc(where(l))}</button>`).join(' '))}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
-      + (unassigned.length ? `<p><button type="button" class="btn" id="reassemble-all" data-reassemble="${unassigned.join(',')}">Reassemble ${unassigned.length} unassigned card${unassigned.length > 1 ? 's' : ''}</button></p>` : '')
+      + block('Missing', missing, c => `<div class="listrow"><span>${DD.cardName(c, c.locations.map(l => DECK.draft_id ? `<span class="tag">${esc(where(l))}</span>` : `<button type="button" class="tag location-tag" data-reassemble="${l.collection_id}">${esc(where(l))}</button>`).join(' '))}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
+      + (unassigned.length && !DECK.draft_id ? `<p><button type="button" class="btn" id="reassemble-all" data-reassemble="${unassigned.join(',')}">Reassemble ${unassigned.length} unassigned card${unassigned.length > 1 ? 's' : ''}</button></p>` : '')
       + block('Extra', extra, c => `<div class="listrow"><span>${DD.cardName(c)}</span><span class="num">×${c.actual_qty}</span><span></span></div>`));
   }
 
@@ -710,6 +711,11 @@
     return api(`/api/decks/${DECK_ID}`, 'DELETE').then(() => { location.href = '/decks'; });
   };
 
+  const deleteDraft = () => ask('Delete this draft?', `Every deck of ${DECK.draft_name} and its group are deleted. Your cube and collection are not changed.`, 'Delete draft', async () => {
+    await api(`/api/drafts/${DECK.draft_id}`, 'DELETE');
+    location.href = '/decks';
+  }, { danger: true });
+
   // ── Buy what the plan lacks ──
   const wanted = () => ROWS.flatMap(c => Array(c.need.tobuy || 0).fill(c));
   const BUY = {
@@ -811,10 +817,12 @@
       item('Deck details…', deckDetails), item('Copy a link to these cards', share),
       ...(EXPORT.list ? [item('Copy list', copyList), item('Download CSV', downloadCsv)] : []),
       item('Import expected list…', importExpected),
-      ...(DECK.state !== 'constructed' ? [item('Build from my collection', materialize)] : []),
-      ...(EXPECTED.length ? [item('Add expected cards to the collection…', acquire)] : []),
+      // A draft's deck is cards of a cube: nothing takes or records copies for it.
+      ...(DECK.state !== 'constructed' && !DECK.draft_id ? [item('Build from my collection', materialize)] : []),
+      ...(EXPECTED.length && !DECK.draft_id ? [item('Add expected cards to the collection…', acquire)] : []),
       item('Bling: better printings I own…', bling), '-',
       item('Release the cards…', release), item('Delete deck…', remove, { danger: true }),
+      ...(DECK.draft_id ? [item('Delete this draft…', deleteDraft, { danger: true })] : []),
     ]);
   }
   function viewMenu() {

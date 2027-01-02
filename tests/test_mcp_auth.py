@@ -448,6 +448,9 @@ def test_a_valid_mcp_bearer_is_refused_on_every_page_route(world):
     world.bound.clear()
     for method in ("GET", "POST", "PUT", "DELETE"):
         for route in PAGE_ROUTES:
+            # A page open to a stranger is open to one holding a token, as a stranger.
+            if method == "GET" and route.path in PUBLIC_ROUTES:
+                continue
             r = world.client.request(method, route.path, headers=headers)
             assert r.status_code in (303, 401), f"{method} {route.path} -> {r.status_code}"
     assert world.bound == []

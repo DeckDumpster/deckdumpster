@@ -46,6 +46,10 @@ NAV_EXEMPT = {
         "the first-login page: each account is sent to it once, and it is never "
         "shown again, so there is nothing for a menu to open"
     ),
+    "/draft": (
+        "opened only from the virtual table, whose link carries the finished draft; "
+        "from a menu there would be no draft to save"
+    ),
     "/friends": (
         "linked only while the site shares (MTGC_SHARING, off unless set, and only "
         "with accounts); tests/test_friends.py walks the links while it is on"

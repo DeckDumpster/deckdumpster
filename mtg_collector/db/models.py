@@ -2718,6 +2718,13 @@ class DeckRepository:
                       (SELECT cu.name FROM cube_packs cp JOIN cubes cu ON cu.id = cp.cube_id
                         WHERE cp.deck_id = d.id) AS cube_name,
                       (SELECT g.id FROM deck_groups g WHERE g.name = d.deck_group) AS deck_group_id,
+                      (SELECT dp.draft_id FROM draft_players dp WHERE dp.deck_id = d.id) AS draft_id,
+                      (SELECT COALESCE(g.name, dr.name) FROM draft_players dp
+                         JOIN drafts dr ON dr.id = dp.draft_id
+                         LEFT JOIN deck_groups g ON g.id = dr.group_id
+                        WHERE dp.deck_id = d.id) AS draft_name,
+                      (SELECT dr.group_id FROM draft_players dp JOIN drafts dr ON dr.id = dp.draft_id
+                        WHERE dp.deck_id = d.id) AS draft_group_id,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
                       {self._total_value_sql()} as total_value,
                       (SELECT COALESCE(SUM(e.quantity), 0)
@@ -2896,6 +2903,7 @@ class DeckRepository:
                       (SELECT cu.name FROM cube_packs cp JOIN cubes cu ON cu.id = cp.cube_id
                         WHERE cp.deck_id = d.id) AS cube_name,
                       (SELECT g.id FROM deck_groups g WHERE g.name = d.deck_group) AS deck_group_id,
+                      (SELECT dp.draft_id FROM draft_players dp WHERE dp.deck_id = d.id) AS draft_id,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
                       {self._total_value_sql()} as total_value,
                       (CASE WHEN d.state_id = 3
@@ -3007,11 +3015,7 @@ class DeckRepository:
 
         if state_id != DECK_STATE_CONSTRUCTED:
             # Idea/ready: adjust quantity in deck_expected_cards
-            row = self.conn.execute(
-                "SELECT id, quantity FROM deck_expected_cards "
-                "WHERE deck_id = ? AND printing_id = ? AND zone = ?",
-                (deck_id, printing_id, zone),
-            ).fetchone()
+            row = self._plan_line(deck_id, printing_id, zone)
             if delta == 1:
                 if row:
                     new_qty = row["quantity"] + 1
@@ -3037,13 +3041,16 @@ class DeckRepository:
                         "DELETE FROM deck_expected_cards WHERE id = ?",
                         (row["id"],),
                     )
-                    new_qty = 0
                 else:
                     self.conn.execute(
                         "UPDATE deck_expected_cards SET quantity = ? WHERE id = ?",
                         (new_qty, row["id"]),
                     )
-            return {"ok": True, "new_qty": new_qty}
+            total = self.conn.execute(
+                "SELECT COALESCE(SUM(quantity), 0) FROM deck_expected_cards "
+                "WHERE deck_id = ? AND printing_id = ? AND zone = ?",
+                (deck_id, printing_id, zone)).fetchone()[0]
+            return {"ok": True, "new_qty": total}
 
         else:
             # Constructed: add/remove physical collection entries
@@ -3160,6 +3167,31 @@ class DeckRepository:
             return supplied
         return "nonfoil" if "nonfoil" in finishes else finishes[0]
 
+    def refuse_draft(self, deck_id: int, why: str) -> None:
+        """A draft's deck is cards of a cube: nothing records or takes copies for it."""
+        if self.conn.execute("SELECT 1 FROM draft_players WHERE deck_id = ?", (deck_id,)).fetchone():
+            raise ValueError(f"This deck is from a draft, so {why}.")
+
+    def _plan_line(self, deck_id: int, printing_id: str, zone: str) -> Optional[sqlite3.Row]:
+        """The (id, quantity) of the zone's first line of a printing, whatever its finish."""
+        return self.conn.execute(
+            "SELECT id, quantity FROM deck_expected_cards "
+            "WHERE deck_id = ? AND printing_id = ? AND zone = ? ORDER BY id LIMIT 1",
+            (deck_id, printing_id, zone)).fetchone()
+
+    def plan_more(self, deck_id: int, printing_id: str, zone: str, quantity: int,
+                  finish: Optional[str]) -> None:
+        """Plan ``quantity`` more of a printing in a zone: on its line there if it has
+        one, in that line's finish, else on a new one in ``finish``."""
+        line = self._plan_line(deck_id, printing_id, zone)
+        if line:
+            self.conn.execute("UPDATE deck_expected_cards SET quantity = quantity + ? WHERE id = ?",
+                              (quantity, line["id"]))
+        else:
+            self.conn.execute(
+                "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
+                "VALUES (?, ?, ?, ?, ?)", (deck_id, printing_id, zone, quantity, finish))
+
     def add_expected_cards(self, deck_id: int, printing_ids: List[str],
                            zone: str = "mainboard",
                            finish: Optional[str] = None) -> int:
@@ -3167,12 +3199,9 @@ class DeckRepository:
         count = 0
         for pid in printing_ids:
             resolved = self._resolve_finish(pid, finish)
-            self.conn.execute(
-                "INSERT OR IGNORE INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
-                "VALUES (?, ?, ?, 1, ?)",
-                (deck_id, pid, zone, resolved),
-            )
-            count += self.conn.execute("SELECT changes()").fetchone()[0]
+            if not self._plan_line(deck_id, pid, zone):
+                self.plan_more(deck_id, pid, zone, 1, resolved)
+                count += 1
         if zone == "commander":
             self.record_commander(deck_id)
         return count
@@ -3237,12 +3266,7 @@ class DeckRepository:
             printing = (printing_id or self._planned_printing(deck_id, oracle_id)
                         or (copy and copy["printing_id"]) or self._usual_printing(oracle_id))
             finish = copy["finish"] if copy else self._resolve_finish(printing, None)
-            self.conn.execute(
-                "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
-                "VALUES (?, ?, 'mainboard', ?, ?) "
-                "ON CONFLICT (deck_id, printing_id, zone) "
-                "DO UPDATE SET quantity = quantity + excluded.quantity",
-                (deck_id, printing, more, finish))
+            self.plan_more(deck_id, printing, "mainboard", more, finish)
         if constructed:
             added["to_buy"] = not copy
         else:
@@ -3548,11 +3572,11 @@ class DeckRepository:
             "SELECT state_id FROM decks WHERE id = ?", (deck_id,)
         ).fetchone()["state_id"] == DECK_STATE_CONSTRUCTED
         if not constructed:
-            row = next((r for r in rows if r["printing_id"] == printing_id), None)
-            if row is None:
+            mine = {r["id"]: r for r in rows if r["printing_id"] == printing_id}
+            if not mine:
                 raise no_line
-            return [(row, row["quantity"])], [
-                copy_id for copy_id, row_id in fills.items() if row_id == row["id"]]
+            return [(r, r["quantity"]) for r in mine.values()], [
+                copy_id for copy_id, row_id in fills.items() if row_id in mine]
 
         listed = sorted({c["printing_id"] for c in copies if c["copy_id"] not in off})
         planned_printings = [r["printing_id"] for r in rows]
@@ -3582,15 +3606,19 @@ class DeckRepository:
         that already plans the printing there."""
         moves = []
         for row, n in planned:
-            dest = self.conn.execute(
+            dests = self.conn.execute(
                 "SELECT id, finish FROM deck_expected_cards "
-                "WHERE deck_id = ? AND printing_id = ? AND zone = ?",
+                "WHERE deck_id = ? AND printing_id = ? AND zone = ? ORDER BY id",
                 (deck_id, row["printing_id"], zone),
-            ).fetchone()
-            if dest:
+            ).fetchall()
+            dest = None
+            if dests:
                 here = self._resolve_finish(row["printing_id"], row["finish"])
-                there = self._resolve_finish(row["printing_id"], dest["finish"])
-                if here != there:
+                finishes = [self._resolve_finish(row["printing_id"], d["finish"]) for d in dests]
+                if here in finishes:
+                    dest = dests[finishes.index(here)]
+                else:
+                    there = finishes[0]
                     raise ValueError(
                         f"{row['name']} is planned {here} in the {from_zone} and {there} "
                         f"in the {zone}; a zone plans one finish of a printing. Remove one "
@@ -3957,6 +3985,7 @@ class DeckRepository:
         # A write that changes nothing: it takes the write lock, so the copies
         # chosen below cannot be taken meanwhile.
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
+        self.refuse_draft(deck_id, "it is not built from the collection")
         held = self._held_zones(deck_id)
 
         wanted = []
@@ -4137,6 +4166,7 @@ class DeckRepository:
         # Takes the write lock, as assign_copies does: a kept copy is not written
         # again, so what the deck holds must not change under it.
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
+        self.refuse_draft(deck_id, "it is not built from the collection")
         expected = self._lines_to_build(deck_id)
         held = self._held_zones(deck_id)
         left = set(leave) - set(held)
@@ -4246,6 +4276,7 @@ class DeckRepository:
         """
         import uuid as _uuid
 
+        self.refuse_draft(deck_id, "its cards are already yours and are not added again")
         expected = self.cards_to_acquire(deck_id)
 
         deck_row = self.conn.execute(
@@ -4327,6 +4358,7 @@ class DeckGroupRepository:
     def _select(self) -> str:
         total_value = value_sql(self.conn, self.copy_ids_sql("g.name"))
         return f"""SELECT g.*,
+                    (SELECT dr.id FROM drafts dr WHERE dr.group_id = g.id) AS draft_id,
                     (SELECT COUNT(*) FROM decks d WHERE d.deck_group = g.name) AS deck_count,
                     (SELECT COUNT(*) FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
                       WHERE d.deck_group = g.name) AS card_count,
@@ -5095,6 +5127,70 @@ CUBE_RARITIES = ("common", "uncommon", "rare", "mythic")
 
 
 CUBE_PACK_MODES = ("detach", "delete")
+
+
+class DraftRepository:
+    """Saved drafts: the record of a finished draft and which deck is each player's."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def _read(self, where: str = "", params: tuple = ()) -> List[Dict[str, Any]]:
+        drafts = [dict(r) for r in self.conn.execute(
+            f"""SELECT dr.id, dr.table_id, dr.cube_id, cu.name AS cube_name, dr.kind, dr.made,
+                       COALESCE(g.name, dr.name) AS name, dr.name AS saved_name,
+                       dr.group_id, dr.created_at
+                  FROM drafts dr
+                  LEFT JOIN cubes cu ON cu.id = dr.cube_id
+                  LEFT JOIN deck_groups g ON g.id = dr.group_id
+                 {where} ORDER BY dr.made DESC, dr.id DESC""", params)]
+        for draft in drafts:
+            draft["players"] = [
+                {**dict(r), "packs": json.loads(r["packs"])} for r in self.conn.execute(
+                    """SELECT dp.seat, dp.name, dp.packs, dp.deck_id, d.name AS deck_name
+                         FROM draft_players dp LEFT JOIN decks d ON d.id = dp.deck_id
+                        WHERE dp.draft_id = ? ORDER BY dp.seat""", (draft["id"],))]
+        return drafts
+
+    def list_all(self) -> List[Dict[str, Any]]:
+        return self._read()
+
+    def get(self, draft_id: int) -> Optional[Dict[str, Any]]:
+        return next(iter(self._read("WHERE dr.id = ?", (draft_id,))), None)
+
+    def find(self, table_id: str) -> Optional[Dict[str, Any]]:
+        return next(iter(self._read("WHERE dr.table_id = ?", (table_id,))), None)
+
+    def add(self, table_id: str, cube_id: int, kind: str, made: str, name: str) -> int:
+        return self.conn.execute(
+            "INSERT INTO drafts (table_id, cube_id, kind, made, name, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (table_id, cube_id, kind, made, name, now_iso())).lastrowid
+
+    def set_group(self, draft_id: int, group_id: int) -> None:
+        self.conn.execute("UPDATE drafts SET group_id = ? WHERE id = ?", (group_id, draft_id))
+
+    def set_player(self, draft_id: int, seat: int, name: str, packs: List[int],
+                   deck_id: int) -> None:
+        self.conn.execute(
+            "INSERT INTO draft_players (draft_id, seat, name, packs, deck_id) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (draft_id, seat) DO UPDATE SET "
+            "name = excluded.name, packs = excluded.packs, deck_id = excluded.deck_id",
+            (draft_id, seat, name, json.dumps(packs), deck_id))
+
+    def delete(self, draft_id: int) -> Optional[Dict[str, int]]:
+        """Delete a draft's decks, its group and its record, and nothing else.  Another
+        deck filed in the group stays, in no group."""
+        draft = self.get(draft_id)
+        if draft is None:
+            return None
+        decks = DeckRepository(self.conn)
+        deleted = sum(decks.delete(p["deck_id"]) for p in draft["players"] if p["deck_id"])
+        if draft["group_id"] is not None:
+            DeckGroupRepository(self.conn).delete(draft["group_id"], "ungroup")
+        self.conn.execute("DELETE FROM draft_players WHERE draft_id = ?", (draft_id,))
+        self.conn.execute("DELETE FROM drafts WHERE id = ?", (draft_id,))
+        return {"decks_deleted": deleted}
 
 
 class CubePasteError(ValueError):
