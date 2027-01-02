@@ -257,7 +257,8 @@ class TestMigrationV51ToV52:
             assert [r["quantity"] for r in rows] == [2, 1]
             made = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
             assert {"drafts", "draft_players", "draft_players_follow_deck_delete",
-                    "idx_deck_expected_line"} <= made
+                    "idx_deck_expected_line", "draft_ticks"} <= made
+            assert "card_order" in {r[1] for r in conn.execute("PRAGMA table_info(cubes)")}
         finally:
             conn.close()
             os.unlink(db_path)

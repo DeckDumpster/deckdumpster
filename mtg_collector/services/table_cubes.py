@@ -16,7 +16,7 @@ def table_cubes(conn) -> list[dict]:
     return CubeRepository(conn).table_listing()
 
 
-def _deals(rows, rule: dict | None) -> dict:
+def deals_of(rows, rule: dict | None) -> dict:
     """{(printing id, finish): how many a draft may deal} of the loose ``rows`` among ``rows``.
 
     With a source rule, a card's loose copies share the rule's number for its rarity,
@@ -61,7 +61,7 @@ def table_cube(conn, cube_id: int) -> dict | None:
     if cube is None:
         return None
     rows = repo.owned_by_printing(cube_id)
-    deals = _deals(rows, cube["source_rule"])
+    deals = deals_of(rows, cube["source_rule"])
     packs = {p["id"]: {**p, "cards": []} for p in repo.pack_names(cube_id)}
     loose = []
     for row in rows:
@@ -69,6 +69,5 @@ def table_cube(conn, cube_id: int) -> dict | None:
             loose.append(_card(row, deals[row["printing_id"], row["finish"]]))
         else:
             packs[row["pack_id"]]["cards"].append(_card(row, row["count"]))
-    # "name" until a cube has a setting for the order.
-    return {"id": cube["id"], "name": cube["name"], "order": "name",
+    return {"id": cube["id"], "name": cube["name"], "order": cube["order"],
             "packs": list(packs.values()), "cards": loose}

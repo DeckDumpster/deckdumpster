@@ -5126,6 +5126,8 @@ CornerBatchRepository = BatchRepository
 CUBE_RARITIES = ("common", "uncommon", "rare", "mythic")
 
 
+#: The orders a cube's cards may be kept in: by name, or by rarity then collector number.
+CUBE_ORDERS = ("name", "rarity")
 CUBE_PACK_MODES = ("detach", "delete")
 
 
@@ -5171,12 +5173,62 @@ class DraftRepository:
         self.conn.execute("UPDATE drafts SET group_id = ? WHERE id = ?", (group_id, draft_id))
 
     def set_player(self, draft_id: int, seat: int, name: str, packs: List[int],
-                   deck_id: int) -> None:
+                   deck_id: int, drafted_lands: Dict[str, int],
+                   pack_names: Dict[int, str]) -> None:
         self.conn.execute(
-            "INSERT INTO draft_players (draft_id, seat, name, packs, deck_id) "
-            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (draft_id, seat) DO UPDATE SET "
-            "name = excluded.name, packs = excluded.packs, deck_id = excluded.deck_id",
-            (draft_id, seat, name, json.dumps(packs), deck_id))
+            "INSERT INTO draft_players "
+            "(draft_id, seat, name, packs, deck_id, drafted_lands, pack_names) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (draft_id, seat) DO UPDATE SET "
+            "name = excluded.name, packs = excluded.packs, deck_id = excluded.deck_id, "
+            "drafted_lands = excluded.drafted_lands, pack_names = excluded.pack_names",
+            (draft_id, seat, name, json.dumps(packs), deck_id, json.dumps(drafted_lands),
+             json.dumps(pack_names)))
+
+    # --- what a pull list reads and ticks (services/pull_list.py) ---
+
+    def of_cube(self, cube_id: int) -> List[Dict[str, Any]]:
+        return self._read("WHERE dr.cube_id = ?", (cube_id,))
+
+    def kept(self, draft_id: int) -> Dict[int, Dict[str, dict]]:
+        """{seat: {"lands": {name: drafted}, "packs": {pack id: name}}}."""
+        return {r["seat"]: {"lands": json.loads(r["drafted_lands"]),
+                            "packs": {int(k): v for k, v in json.loads(r["pack_names"]).items()}}
+                for r in self.conn.execute(
+                    "SELECT seat, drafted_lands, pack_names FROM draft_players "
+                    "WHERE draft_id = ?", (draft_id,))}
+
+    def planned(self, deck_id: int) -> List[sqlite3.Row]:
+        """The deck's expected lines, each with its card and what names the printing."""
+        return self.conn.execute(
+            """SELECT e.printing_id, e.finish, e.zone, e.quantity, c.oracle_id, c.name,
+                      c.type_line, p.layout, p.set_code, p.collector_number,
+                      p.number_sortable, p.rarity, p.image_uri
+                 FROM deck_expected_cards e
+                 JOIN printings p ON p.printing_id = e.printing_id
+                 JOIN cards c ON c.oracle_id = p.oracle_id
+                WHERE e.deck_id = ? ORDER BY e.id""", (deck_id,)).fetchall()
+
+    def ticks(self, draft_id: int) -> Dict[tuple, Dict[int, int]]:
+        """{(putback, line): {seat: copies}}."""
+        out: Dict[tuple, Dict[int, int]] = {}
+        for r in self.conn.execute(
+                "SELECT putback, line, seat, copies FROM draft_ticks WHERE draft_id = ?",
+                (draft_id,)):
+            out.setdefault((bool(r["putback"]), r["line"]), {})[r["seat"]] = r["copies"]
+        return out
+
+    def tick(self, draft_id: int, putback: bool, line: str, copies: Dict[int, int]) -> None:
+        self.conn.executemany(
+            "INSERT INTO draft_ticks (draft_id, putback, line, seat, copies) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (draft_id, putback, line, seat) "
+            "DO UPDATE SET copies = MAX(copies, excluded.copies)",
+            [(draft_id, putback, line, seat, n) for seat, n in copies.items()])
+
+    def untick(self, draft_id: int, putback: bool, line: str, seats) -> None:
+        self.conn.executemany(
+            "DELETE FROM draft_ticks "
+            "WHERE draft_id = ? AND putback = ? AND line = ? AND seat = ?",
+            [(draft_id, putback, line, seat) for seat in seats])
 
     def delete(self, draft_id: int) -> Optional[Dict[str, int]]:
         """Delete a draft's decks, its group and its record, and nothing else.  Another
@@ -5188,6 +5240,7 @@ class DraftRepository:
         deleted = sum(decks.delete(p["deck_id"]) for p in draft["players"] if p["deck_id"])
         if draft["group_id"] is not None:
             DeckGroupRepository(self.conn).delete(draft["group_id"], "ungroup")
+        self.conn.execute("DELETE FROM draft_ticks WHERE draft_id = ?", (draft_id,))
         self.conn.execute("DELETE FROM draft_players WHERE draft_id = ?", (draft_id,))
         self.conn.execute("DELETE FROM drafts WHERE id = ?", (draft_id,))
         return {"decks_deleted": deleted}
@@ -5277,21 +5330,24 @@ class CubeRepository:
         cube = self.get(cube_id)
         if cube is None:
             return False
-        unknown = set(data) - {"name", "description", "storage_location", "metadata"}
+        unknown = set(data) - {"name", "description", "storage_location", "metadata", "order"}
         if unknown:
             raise ValueError(f"unknown key {sorted(unknown)[0]!r}; "
-                             "update takes name, description, storage_location, metadata")
+                             "update takes name, description, storage_location, metadata, order")
         data = {key: None if value == "" and key not in ("name", "metadata") else value
                 for key, value in data.items()}
         name = self._name(data["name"]) if "name" in data else cube["name"]
         self._name_free(name, cube_id)
+        order = data.get("order", cube["order"])
+        if order not in CUBE_ORDERS:
+            raise ValueError('order must be "name" or "rarity"')
         if "metadata" in data:
             self._set_metadata(cube_id, self.metadata_rows(data["metadata"]))
         self.conn.execute(
-            "UPDATE cubes SET name = ?, description = ?, storage_location = ?, updated_at = ? "
-            "WHERE id = ?",
+            "UPDATE cubes SET name = ?, description = ?, storage_location = ?, card_order = ?, "
+            "updated_at = ? WHERE id = ?",
             (name, data.get("description", cube["description"]),
-             data.get("storage_location", cube["storage_location"]), now_iso(), cube_id),
+             data.get("storage_location", cube["storage_location"]), order, now_iso(), cube_id),
         )
         return True
 
@@ -5446,6 +5502,7 @@ class CubeRepository:
     @staticmethod
     def _shape(row) -> Dict[str, Any]:
         cube = dict(row)
+        cube["order"] = cube.pop("card_order")
         code, set_name = cube.pop("rule_set_code"), cube.pop("rule_set_name")
         rule = cube.pop("rule_no_basics"), *(cube.pop(f"rule_{r}") for r in CUBE_RARITIES)
         cube["source_rule"] = None if code is None else {
