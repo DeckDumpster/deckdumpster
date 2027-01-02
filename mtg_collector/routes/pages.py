@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from mtg_collector.access import sharing_enabled
+from mtg_collector.access import drafts_enabled, sharing_enabled
 from mtg_collector.cli.page_routes import INVITE_PATH, PageRoute, match_page_route
 from mtg_collector.http_cache import CACHE_DOCUMENT, CACHE_HASHED_ASSET
 from mtg_collector.native_reply import (
@@ -137,6 +137,19 @@ def create_router(static_dir: Path, db_path: str) -> APIRouter:
         return send(request, assets.rewrite(_with_friends(html.encode("utf-8"))), _HTML,
                     CACHE_DOCUMENT)
 
+    def serve_draft(request: Request):
+        """/draft: nobody's data, only whether the reader is signed in."""
+        outside = visitor(request)
+        no_account = request.scope.get("mtgc.no_account", False)
+        view = {"signed_in": not outside, "no_account": no_account}
+        html = (static_dir / "draft.html").read_text(encoding="utf-8")
+        html = html.replace("/*INIT_DATA*/", json.dumps(view))
+        if outside:
+            return send(request, _self_contained(static_dir, html).encode("utf-8"), _HTML,
+                        CACHE_DOCUMENT)
+        return send(request, assets.rewrite(_with_friends(html.encode("utf-8"))), _HTML,
+                    CACHE_DOCUMENT)
+
     def first_login_redirect(path: str) -> str | None:
         """Where the first-login page sends a request for the page `path`, or None.
 
@@ -197,9 +210,16 @@ def create_router(static_dir: Path, db_path: str) -> APIRouter:
         page = match_page_route(path)
         if page is not None:
             invite = page.template == "invite.html"
-            elsewhere = None if invite and visitor(request) else first_login_redirect(path)
+            draft = page.template == "draft.html"
+            if draft and not drafts_enabled():
+                return _not_found(request)
+            # A draft is never sent on: the page must first take it out of the address.
+            elsewhere = (None if draft or invite and visitor(request)
+                         else first_login_redirect(path))
             if elsewhere is not None:
                 return RedirectResponse(elsewhere, 302, headers={"Cache-Control": CACHE_DOCUMENT})
+            if draft:
+                return serve_draft(request)
             return serve_invite(request, path) if invite else serve_page(request, page)
         if path.startswith("/static/"):
             return serve_static(request, path[len("/static/"):])

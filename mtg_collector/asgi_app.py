@@ -20,7 +20,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from mtg_collector.access import AccessDenied
-from mtg_collector.cli.page_routes import INVITE_PATH, INVITE_ROUTE
+from mtg_collector.cli.page_routes import (
+    DRAFT_PATH,
+    DRAFT_ROUTE,
+    INVITE_PATH,
+    INVITE_ROUTE,
+)
 from mtg_collector.http_cache import CACHE_HASHED_ASSET, CACHE_IMAGE_REDIRECT
 from mtg_collector.mcp_auth import McpAuth
 from mtg_collector.mcp_server import McpEndpoint
@@ -33,6 +38,7 @@ from mtg_collector.routes import collection as collection_routes
 from mtg_collector.routes import cubes as cubes_routes
 from mtg_collector.routes import deck_builder as deck_builder_routes
 from mtg_collector.routes import decks as decks_routes
+from mtg_collector.routes import drafts as drafts_routes
 from mtg_collector.routes import friends as friends_routes
 from mtg_collector.routes import ingest as ingest_routes
 from mtg_collector.routes import jumpstart as jumpstart_routes
@@ -56,9 +62,10 @@ _OPS_PROBES = ("/health", "/api/backup-status")
 # any other path.
 _METADATA_ROUTES = ("/.well-known/oauth-protected-resource/mcp",
                     "/.well-known/oauth-protected-resource")
-# An invite link is the one page a stranger may open (GET only). Signed in or not,
-# it is served; the identity, when there is one, only changes what it reads.
-PUBLIC_ROUTES = _OPS_PROBES + _METADATA_ROUTES + (INVITE_ROUTE,)
+# An invite link and a finished draft are the pages a stranger may open (GET only).
+# Signed in or not, each is served; the identity, when there is one, only changes what
+# it reads.
+PUBLIC_ROUTES = _OPS_PROBES + _METADATA_ROUTES + (INVITE_ROUTE, DRAFT_ROUTE)
 
 # N4: a tenant response cached at the edge would be served to another tenant.
 CACHE_TENANT = "private, no-store"
@@ -94,11 +101,12 @@ class TenantMiddleware:
         if scope["path"] in _OPS_PROBES:
             await self.app(scope, receive, self._private(send))
             return
-        invite = scope["method"] == "GET" and INVITE_PATH.fullmatch(scope["path"])
+        public = scope["method"] == "GET" and (INVITE_PATH.fullmatch(scope["path"])
+                                              or DRAFT_PATH.fullmatch(scope["path"]))
         try:
             tenant = await asyncio.to_thread(self.resolver.resolve, scope)
         except (AccessDenied, Forbidden) as exc:
-            if invite:
+            if public:
                 # No tenant is bound. Signed in without an account is told apart
                 # from signed out, and the page says which.
                 scope["mtgc.visitor"] = True
@@ -195,6 +203,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(cubes_routes.create_router(db_path))
     app.include_router(deck_builder_routes.create_router(db_path))
     app.include_router(decks_routes.create_router(db_path))
+    app.include_router(drafts_routes.create_router(db_path))
     app.include_router(friends_routes.create_router(db_path))
     app.include_router(ingest_routes.create_router(db_path))
     app.include_router(jumpstart_routes.create_router(db_path))

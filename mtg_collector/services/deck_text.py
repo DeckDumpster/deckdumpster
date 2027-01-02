@@ -119,6 +119,7 @@ def table_facts(deck: dict) -> dict:
 
 def play_decks(conn) -> list[dict]:
     """[{"id", "name", "commander", "cards", "format", "half"}] of the decks whose list has a card, by name.
+    A draft's decks are left out: the table has its own way to its drafts.
 
     ``commander`` is the first name under Commander, or None; ``cards`` counts
     the whole list.
@@ -126,6 +127,8 @@ def play_decks(conn) -> list[dict]:
     repo = DeckRepository(conn)
     decks = []
     for deck in repo.list_all():
+        if deck["draft_id"] is not None:
+            continue
         zones = _zones(repo, deck)
         cards = sum(sum(held.values()) for held in zones.values())
         if cards:

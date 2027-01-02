@@ -22,6 +22,9 @@ from mtg_collector.search.keywords import offered_keywords
 #: The one page served to someone not signed in, or with no account: an invite link.
 INVITE_ROUTE = "/invite/{token}"
 INVITE_PATH = re.compile(r"/invite/([A-Za-z0-9_-]+)/?")
+#: The other page a stranger may open: a finished draft, which rides in the link.
+DRAFT_ROUTE = "/draft"
+DRAFT_PATH = re.compile(r"/draft/?")
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,8 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/crack", "boosters.html"),
     PageRoute("/sheets", "boosters.html"),
     PageRoute("/collection", "collection.html"),
+    # /draft#… → a finished draft from the virtual table, to save as decks
+    PageRoute("/draft", "draft.html"),
     PageRoute("/sealed", "sealed.html"),
     PageRoute("/deck-builder", "builder.html"),
     PageRoute("/deck-builder/", "builder.html", parametrized=True),

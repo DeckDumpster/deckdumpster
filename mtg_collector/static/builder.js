@@ -215,7 +215,7 @@
       const { deck, commander } = view;
       const assigned = (commander?.assigned ? 1 : 0) + sum(main(), l => Math.min(l.held, l.quantity));
       const dear = sum(buyLines(), l => (l.tcg_price || 0) * l.to_buy);
-      const free = freeCount(), buy = buyCount();
+      const free = deck.draft_id ? 0 : freeCount(), buy = buyCount();
       document.title = `${deck.name} — deck builder`;
       const friends = DD.card.friendsLine(commander?.friends);
       const facts = `<span><b class="num">${total()}</b> of 100</span><span><b class="num">${assigned}</b> assigned</span>
@@ -514,14 +514,14 @@
 
     function moreItems() {
       const onPhone = phone.matches ? [
-        ...(freeCount() ? [{ label: `Assign ${plural(freeCount(), 'free copy', 'free copies')}`, onSelect: assignSheet }] : [{ label: 'Open the deck', href: `/decks/${deckId}` }]),
+        ...(freeCount() && !view.deck.draft_id ? [{ label: `Assign ${plural(freeCount(), 'free copy', 'free copies')}`, onSelect: assignSheet }] : [{ label: 'Open the deck', href: `/decks/${deckId}` }]),
         ...(buyCount() ? [{ label: `Buy the ${buyCount()} missing…`, onSelect: () => DD.menu(page.querySelector('[data-act="more"]'), buyItems()) }] : []), '-'] : [];
       return [...onPhone,
         { label: 'Deck details…', onSelect: () => attempt(details) },
         { label: 'Import an expected list…', onSelect: importList },
-        ...(view.has_plan ? [{ label: 'Add the expected cards to the collection…', onSelect: () => attempt(acquire) }] : []),
-        ...(!constructed() && !freeCount() ? [{ label: 'Build from my collection', onSelect: materialize }] : []),
-        { label: 'Reassemble from my collection', onSelect: reassemble },
+        ...(view.has_plan && !view.deck.draft_id ? [{ label: 'Add the expected cards to the collection…', onSelect: () => attempt(acquire) }] : []),
+        ...(!constructed() && !freeCount() && !view.deck.draft_id ? [{ label: 'Build from my collection', onSelect: materialize }] : []),
+        ...(view.deck.draft_id ? [] : [{ label: 'Reassemble from my collection', onSelect: reassemble }]),
         { label: 'Basic lands…', onSelect: () => attempt(basics) },
         { label: 'Copy a link to these cards', onSelect: share },
         { label: 'Copy the list', onSelect: copyList },
