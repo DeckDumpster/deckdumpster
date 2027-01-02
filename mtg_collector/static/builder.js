@@ -521,7 +521,7 @@
         { label: 'Import an expected list…', onSelect: importList },
         ...(view.has_plan && !view.deck.draft_id ? [{ label: 'Add the expected cards to the collection…', onSelect: () => attempt(acquire) }] : []),
         ...(!constructed() && !freeCount() && !view.deck.draft_id ? [{ label: 'Build from my collection', onSelect: materialize }] : []),
-        { label: 'Reassemble from my collection', onSelect: reassemble },
+        ...(view.deck.draft_id ? [] : [{ label: 'Reassemble from my collection', onSelect: reassemble }]),
         { label: 'Basic lands…', onSelect: () => attempt(basics) },
         { label: 'Copy a link to these cards', onSelect: share },
         { label: 'Copy the list', onSelect: copyList },

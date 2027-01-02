@@ -3167,7 +3167,7 @@ class DeckRepository:
             return supplied
         return "nonfoil" if "nonfoil" in finishes else finishes[0]
 
-    def _refuse_draft(self, deck_id: int, why: str) -> None:
+    def refuse_draft(self, deck_id: int, why: str) -> None:
         """A draft's deck is cards of a cube: nothing records or takes copies for it."""
         if self.conn.execute("SELECT 1 FROM draft_players WHERE deck_id = ?", (deck_id,)).fetchone():
             raise ValueError(f"This deck is from a draft, so {why}.")
@@ -3985,7 +3985,7 @@ class DeckRepository:
         # A write that changes nothing: it takes the write lock, so the copies
         # chosen below cannot be taken meanwhile.
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
-        self._refuse_draft(deck_id, "it is not built from the collection")
+        self.refuse_draft(deck_id, "it is not built from the collection")
         held = self._held_zones(deck_id)
 
         wanted = []
@@ -4166,7 +4166,7 @@ class DeckRepository:
         # Takes the write lock, as assign_copies does: a kept copy is not written
         # again, so what the deck holds must not change under it.
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
-        self._refuse_draft(deck_id, "it is not built from the collection")
+        self.refuse_draft(deck_id, "it is not built from the collection")
         expected = self._lines_to_build(deck_id)
         held = self._held_zones(deck_id)
         left = set(leave) - set(held)
@@ -4276,7 +4276,7 @@ class DeckRepository:
         """
         import uuid as _uuid
 
-        self._refuse_draft(deck_id, "its cards are already yours and are not added again")
+        self.refuse_draft(deck_id, "its cards are already yours and are not added again")
         expected = self.cards_to_acquire(deck_id)
 
         deck_row = self.conn.execute(

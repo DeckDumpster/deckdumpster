@@ -247,6 +247,21 @@ class TestMigrationV51ToV52:
             conn.close()
             os.unlink(db_path)
 
+    def test_planned_lines_survive_v75_which_takes_two_finishes_and_drafts(self):
+        conn, db_path = _make_v51_db()
+        try:
+            init_db(conn)
+            conn.execute("INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
+                         "VALUES (1, 'p1', 'mainboard', 1, 'foil')")
+            rows = conn.execute("SELECT quantity FROM deck_expected_cards ORDER BY id").fetchall()
+            assert [r["quantity"] for r in rows] == [2, 1]
+            made = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+            assert {"drafts", "draft_players", "draft_players_follow_deck_delete",
+                    "idx_deck_expected_line"} <= made
+        finally:
+            conn.close()
+            os.unlink(db_path)
+
     def test_schema_version_advances(self):
         conn, db_path = _make_v51_db()
         try:

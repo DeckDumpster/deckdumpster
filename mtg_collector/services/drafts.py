@@ -22,14 +22,16 @@ from mtg_collector.db.models import (
     DraftRepository,
     PrintingRepository,
 )
+from mtg_collector.services.deck_builder import BASIC_BY_COLOR
 
 #: The link's JSON is never longer than this (four card drafts are about 12 KB).
 MAX_BYTES = 100_000
 
-KINDS = {"packs": "packs draft", "solomon": "Solomon draft", "booster": "booster draft",
-         "pick2": "Pick-2 draft", "quick": "quick draft"}
-BASICS = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
 
+
+def _kind_name(kind: str) -> str:
+    """A kind as it is said: its own word, "pick2" as "pick-2"."""
+    return f"{re.sub(r'(?<=[a-z])(?=[0-9])', '-', kind)} draft"
 
 class DraftRefused(ValueError):
     """The draft is not saved, and this is why."""
@@ -94,10 +96,10 @@ def _drafted_lines(conn, entries, zone: str, what: str) -> list[dict]:
 
 def _basic_lines(conn, basics) -> list[dict]:
     """The basic lands, each in a printing the caller owns, else the newest."""
-    if not isinstance(basics, dict) or set(basics) - set(BASICS):
-        raise _damaged(f"basics are counts of {', '.join(BASICS)}")
+    if not isinstance(basics, dict) or set(basics) - set(BASIC_BY_COLOR):
+        raise _damaged(f"basics are counts of {', '.join(BASIC_BY_COLOR)}")
     lines = []
-    for letter, name in BASICS.items():
+    for letter, name in BASIC_BY_COLOR.items():
         quantity = _whole(basics.get(letter, 0), 0, 100, f"the count of {name}")
         if not quantity:
             continue
@@ -134,8 +136,9 @@ def _read(conn, data) -> dict:
     _keys(data, "v draft cube kind made players", "the draft")
     table_id = _text(data["draft"], 100, "the draft's id")
     kind = data["kind"]
-    if not isinstance(kind, str) or kind not in KINDS:
-        raise _damaged("it is no kind of draft known here")
+    # Only "packs" is drafted differently; any other word is a card draft.
+    if not isinstance(kind, str) or not re.fullmatch(r"[a-z][a-z0-9]{0,19}", kind):
+        raise _damaged("its kind of draft is not one word")
     made = data["made"]
     try:
         if not isinstance(made, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", made):
@@ -212,7 +215,7 @@ def _read(conn, data) -> dict:
     day = date.fromisoformat(made)
     return {"table_id": table_id, "cube_id": cube_id, "kind": kind, "made": made,
             "name": record["name"] if record else
-            f"{cube['name']} {KINDS[kind]}, {day.day} {day:%b %Y}",
+            f"{cube['name']} {_kind_name(kind)}, {day.day} {day:%b %Y}",
             "record": record, "players": out,
             "gone": [{"name": name, "count": n} for name, n in sorted(gone.items())]}
 
@@ -221,7 +224,7 @@ def _shape(lines: list[dict]) -> Counter:
     """What makes two decks the same: basic lands by name, whatever their printing."""
     shape = Counter()
     for line in lines:
-        basic = line["zone"] == "mainboard" and line["name"] in BASICS.values()
+        basic = line["zone"] == "mainboard" and line["name"] in BASIC_BY_COLOR.values()
         key = line["name"] if basic else (line["printing_id"], line["finish"], line["zone"])
         shape[key] += line["quantity"]
     return shape

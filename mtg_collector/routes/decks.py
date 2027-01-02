@@ -628,6 +628,10 @@ def deck_reassemble(get_conn, deck_id: int, data: dict):
         repo = DeckRepository(conn)
         if not repo.get(deck_id):
             return Json({"error": "Deck not found"}, 404)
+        try:
+            repo.refuse_draft(deck_id, "it is not built from the collection")
+        except ValueError as e:
+            return Json({"error": str(e)}, 409)
         count = repo.move_cards(collection_ids, deck_id, zone="mainboard")
         conn.commit()
         result = repo.get_deck_completeness(deck_id)

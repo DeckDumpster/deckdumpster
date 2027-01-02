@@ -47,7 +47,8 @@ if (!VIEW.signed_in) document.querySelector('.site').dataset.bare = '';
 <script>
 (function () {
   const main = document.querySelector('main'), esc = DD.esc;
-  const KINDS = { packs: 'Packs draft', solomon: 'Solomon draft', booster: 'Booster draft', pick2: 'Pick-2 draft', quick: 'Quick draft' };
+  // A kind as it is said: its own word, "pick2" as "Pick-2".
+  const kindName = kind => `${kind[0].toUpperCase()}${kind.slice(1).replace(/(?<=[a-z])(?=[0-9])/, '-')} draft`;
   const DAMAGED = 'This link is damaged, so there is nothing to save.';
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const sum = list => list.reduce((n, x) => n + x, 0);
@@ -76,7 +77,7 @@ if (!VIEW.signed_in) document.querySelector('.site').dataset.bare = '';
   function fromLink(draft) {
     const [year, month, day] = draft.made.split('-').map(Number);
     const date = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-    if (!KINDS[draft.kind] || !draft.players.length) throw new Error(DAMAGED);
+    if (!/^[a-z][a-z0-9]{0,19}$/.test(draft.kind) || !draft.players.length) throw new Error(DAMAGED);
     const counts = list => sum(list.map(entry => { if (!Number.isInteger(entry[2])) throw new Error(DAMAGED); return entry[2]; }));
     const players = draft.players.map(p => {
       if (typeof p.name !== 'string') throw new Error(DAMAGED);
@@ -84,7 +85,7 @@ if (!VIEW.signed_in) document.querySelector('.site').dataset.bare = '';
       const about = draft.kind === 'packs' ? plural(p.packs.length, 'pack') : `${drafted} drafted, ${left} left out`;
       return { name: p.name, about, size: draft.kind === 'packs' ? null : drafted + sum(Object.values(p.basics)) };
     });
-    return { title: `${KINDS[draft.kind]}, ${date}`, players };
+    return { title: `${kindName(draft.kind)}, ${date}`, players };
   }
 
   const row = (whose, about, size) => `<div class="listrow"><span>${esc(whose)}<small>${esc(about)}</small></span>${size == null ? '' : `<b>${plural(size, 'card')}</b>`}</div>`;

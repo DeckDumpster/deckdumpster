@@ -240,7 +240,7 @@ WRONG = {
     "another version": _with(v=2), "no version": _with(v="1"),
     "an extra key": _with(extra=1), "no id": _with(draft=""), "a long id": _with(draft="x" * 101),
     "not their cube": _with(cube=2), "a cube that is no number": _with(cube="1"),
-    "a huge cube": _with(cube=2**70), "no such kind": _with(kind="sealed"),
+    "a huge cube": _with(cube=2**70), "a kind that is no word": _with(kind="sealed draft"),
     "a kind that is a list": _with(kind=["quick"]), "no date": _with(made="2027-13-01"),
     "a date with no dashes": _with(made="20270101"), "no players": _with(players=[]),
     "five players": _with(players=[player(s % 4) for s in range(5)]),
@@ -304,6 +304,10 @@ def test_a_drafts_deck_takes_no_copies_and_records_none_an_ordinary_deck_does(wo
         call(world, "POST", f"/api/decks/{at}/expected",
              {"cards": [{"printing_id": "ogre", "quantity": 1}]})
 
+    copy_id = world.own("ogre")[0]
+    refused = _unmoved(world, lambda: call(world, "POST", f"/api/decks/{mine}/reassemble",
+                                           {"collection_ids": [copy_id]}, 409))
+    assert "from a draft" in refused["error"]
     for path in ("acquire", "materialize"):
         refused = _unmoved(world, lambda: call(world, "POST", f"/api/decks/{mine}/{path}",
                                                status=409))

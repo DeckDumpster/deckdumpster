@@ -397,8 +397,8 @@
     return panel(`${present.length}/${present.length + missing.length} present, ${missing.length} missing, ${extra.length} extra`,
       scryfall
       + block('Present', present, c => `<div class="listrow"><span>${DD.cardName(c)}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
-      + block('Missing', missing, c => `<div class="listrow"><span>${DD.cardName(c, c.locations.map(l => `<button type="button" class="tag location-tag" data-reassemble="${l.collection_id}">${esc(where(l))}</button>`).join(' '))}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
-      + (unassigned.length ? `<p><button type="button" class="btn" id="reassemble-all" data-reassemble="${unassigned.join(',')}">Reassemble ${unassigned.length} unassigned card${unassigned.length > 1 ? 's' : ''}</button></p>` : '')
+      + block('Missing', missing, c => `<div class="listrow"><span>${DD.cardName(c, c.locations.map(l => DECK.draft_id ? `<span class="tag">${esc(where(l))}</span>` : `<button type="button" class="tag location-tag" data-reassemble="${l.collection_id}">${esc(where(l))}</button>`).join(' '))}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
+      + (unassigned.length && !DECK.draft_id ? `<p><button type="button" class="btn" id="reassemble-all" data-reassemble="${unassigned.join(',')}">Reassemble ${unassigned.length} unassigned card${unassigned.length > 1 ? 's' : ''}</button></p>` : '')
       + block('Extra', extra, c => `<div class="listrow"><span>${DD.cardName(c)}</span><span class="num">×${c.actual_qty}</span><span></span></div>`));
   }
 
