@@ -230,7 +230,7 @@ def test_public_routes_are_a_pinned_list():
     assert PUBLIC_ROUTES == ("/health", "/api/backup-status",
                              "/.well-known/oauth-protected-resource/mcp",
                              "/.well-known/oauth-protected-resource",
-                             "/invite/{token}")
+                             "/invite/{token}", "/draft")
 
 
 def test_health_is_public_and_binds_no_tenant(multi):

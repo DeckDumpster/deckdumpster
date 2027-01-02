@@ -826,13 +826,7 @@ class DeckBuilderService:
         if short <= 0:
             return
         # A printing has one line per zone, so a line in another finish takes it.
-        self.conn.execute(
-            """INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish)
-               VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT (deck_id, printing_id, zone)
-               DO UPDATE SET quantity = quantity + excluded.quantity""",
-            (deck_id, copy["printing_id"], zone, short, copy["finish"]),
-        )
+        self.repo.plan_more(deck_id, copy["printing_id"], zone, short, copy["finish"])
 
     def add_card(self, deck_id: int, collection_id: int,
                  categories: list[str] | None = None, zone: str = "mainboard",
@@ -895,13 +889,8 @@ class DeckBuilderService:
         self._check_categories(deck, categories)
         self._check_new_card(deck, card, "mainboard", copy=False)
 
-        self.conn.execute(
-            """INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish)
-               VALUES (?, ?, 'mainboard', 1, ?)
-               ON CONFLICT (deck_id, printing_id, zone)
-               DO UPDATE SET quantity = quantity + 1""",
-            (deck_id, printing_id, self.repo._resolve_finish(printing_id, None)),
-        )
+        self.repo.plan_more(deck_id, printing_id, "mainboard", 1,
+                            self.repo._resolve_finish(printing_id, None))
         self.repo.update(deck_id, {})
         self.conn.commit()
 
@@ -1335,9 +1324,8 @@ class DeckBuilderService:
             self.conn, oracle_id, held or owned_copies(self.conn, [oracle_id])[oracle_id])
         self.repo.add_expected_cards(deck_id, [pick["printing_id"]])
         self.conn.execute(
-            "UPDATE deck_expected_cards SET quantity = ? WHERE deck_id = ?"
-            " AND printing_id = ? AND zone = 'mainboard'",
-            (quantity, deck_id, pick["printing_id"]))
+            "UPDATE deck_expected_cards SET quantity = ? WHERE id = ?",
+            (quantity, self.repo._plan_line(deck_id, pick["printing_id"], "mainboard")["id"]))
 
     def _commander_colors(self, deck: dict) -> list[str] | None:
         """The commander's colour identity, which bounds the deck; None with no

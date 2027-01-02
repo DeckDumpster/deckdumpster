@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+// First, before anything is asked for and before anyone is sent to sign in: the draft
+// is put aside in this tab and taken out of the address.
+if (location.hash.length > 1) {
+  sessionStorage.setItem('dd-draft', location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+}
+// Another draft's link followed in this tab changes only the hash.
+addEventListener('hashchange', () => location.reload());
+</script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>Save this draft — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. */
+.draft { max-width: 720px; margin: 0 auto; padding: var(--space-4) var(--space-3) var(--space-6); display: grid; gap: var(--space-3); }
+.draft h1 { margin: 0; font-size: var(--text-lg); line-height: var(--leading-tight); }
+.draft p { margin: 0; }
+.decks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.decks li { padding: 0 var(--space-3); border-bottom: 1px solid var(--border); }
+.decks li:last-child { border-bottom: 0; }
+.decks .listrow { border-bottom: 0; padding: var(--space-3) 0; }
+.decks small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.decks b { white-space: nowrap; }
+.decks .ask { display: flex; gap: var(--space-2); align-items: center; min-height: var(--tap); }
+.choices { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
+</style>
+</head>
+<body>
+<div class="site" data-current="/decks"></div>
+<main class="draft"></main>
+<script>
+const VIEW = /*INIT_DATA*/;
+// Someone without an account has no menu to open.
+if (!VIEW.signed_in) document.querySelector('.site').dataset.bare = '';
+</script>
+<script src="/static/components.js"></script>
+<script>
+(function () {
+  const main = document.querySelector('main'), esc = DD.esc;
+  const KINDS = { packs: 'Packs draft', solomon: 'Solomon draft', booster: 'Booster draft', pick2: 'Pick-2 draft', quick: 'Quick draft' };
+  const DAMAGED = 'This link is damaged, so there is nothing to save.';
+  const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const sum = list => list.reduce((n, x) => n + x, 0);
+
+  function line(words) {
+    main.innerHTML = `<h1>Save this draft</h1><p id="words">${esc(words)}</p>`;
+  }
+
+  // The link's JSON, or the words that say why there is none.
+  function decode(raw) {
+    let draft;
+    try {
+      if (raw.length > 140000 || !/^[A-Za-z0-9_-]+$/.test(raw)) throw new Error('not base64url');
+      const bytes = Uint8Array.from(atob(raw.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      draft = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch (e) {
+      return { refused: DAMAGED };
+    }
+    if (draft?.v !== 1) {
+      return { refused: Number.isInteger(draft?.v) ? 'This link is from another version of the table, so it can’t be saved here.' : DAMAGED };
+    }
+    return { draft };
+  }
+
+  // Signed out there is only what the link itself holds. Throws when it holds something else.
+  function fromLink(draft) {
+    const [year, month, day] = draft.made.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    if (!KINDS[draft.kind] || !draft.players.length) throw new Error(DAMAGED);
+    const counts = list => sum(list.map(entry => { if (!Number.isInteger(entry[2])) throw new Error(DAMAGED); return entry[2]; }));
+    const players = draft.players.map(p => {
+      if (typeof p.name !== 'string') throw new Error(DAMAGED);
+      const drafted = counts(p.main), left = counts(p.side);
+      const about = draft.kind === 'packs' ? plural(p.packs.length, 'pack') : `${drafted} drafted, ${left} left out`;
+      return { name: p.name, about, size: draft.kind === 'packs' ? null : drafted + sum(Object.values(p.basics)) };
+    });
+    return { title: `${KINDS[draft.kind]}, ${date}`, players };
+  }
+
+  const row = (whose, about, size) => `<div class="listrow"><span>${esc(whose)}<small>${esc(about)}</small></span>${size == null ? '' : `<b>${plural(size, 'card')}</b>`}</div>`;
+
+  function leave() {
+    sessionStorage.removeItem('dd-draft');
+    if (VIEW.signed_in) location.href = '/decks';
+    else if (history.length > 1) history.back();
+    else location.href = '/';
+  }
+
+  function screen(html, go) {
+    main.innerHTML = `<h1>Save this draft</h1>${html}<div class="choices"><button type="button" class="btn" id="leave">Not now</button>${go}</div>`;
+    document.getElementById('leave').addEventListener('click', leave);
+  }
+
+  function signedOut(draft) {
+    let view;
+    try {
+      view = fromLink(draft);
+    } catch (e) {
+      return line(DAMAGED);
+    }
+    screen(`<p>${esc(view.title)}. The cards stay in your cube.</p>
+      <ul class="decks">${view.players.map(p => `<li>${row(`${p.name}’s deck`, p.about, p.size)}</li>`).join('')}</ul>`,
+    `<a class="btn btn-primary" href="/auth/login?return_to=${encodeURIComponent('/draft')}">Sign in to save</a>`);
+  }
+
+  async function post(url, body) {
+    const data = await DD.fetchJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'the draft');
+    if (data.error) throw new Error(data.error);
+    return data;
+  }
+
+  // What is asked about a deck saved before: [the name of the list it goes in, the words].
+  const ASK = {
+    differs: ['replace', 'It differs from the deck saved. Replace that deck'],
+    deleted: ['restore', 'You deleted this deck. Bring it back'],
+  };
+
+  function signedIn(draft, view) {
+    const shown = view.players.filter(p => p.status !== 'same');
+    const saved = view.players.some(p => p.status !== 'new');
+    const gone = view.gone.length ? `<p id="gone">No longer in your cube, and saved all the same: ${esc(view.gone.map(g => g.count > 1 ? `${g.name} ×${g.count}` : g.name).join(', '))}.</p>` : '';
+    const open = view.group_id ? `/deck-groups/${view.group_id}` : '/decks';
+    if (!shown.length) {
+      main.innerHTML = `<h1>Save this draft</h1><p id="words">${esc(view.name)}. ${view.players.length === 1 ? 'This deck is' : 'These decks are'} already saved.</p>
+        <div class="choices"><a class="btn btn-primary" id="open" href="${open}">Open the decks</a></div>`;
+      sessionStorage.removeItem('dd-draft');
+      return;
+    }
+    const items = shown.map(p => {
+      const about = view.kind === 'packs' ? p.packs.join(' + ') : `${p.drafted} drafted, ${p.left_out} left out`;
+      const ask = ASK[p.status];
+      return `<li data-seat="${p.seat}">${row(p.seat ? `${p.name}’s deck` : 'Your deck', about, p.size)}${
+        ask ? `<label class="ask"><input type="checkbox" data-ask="${ask[0]}" value="${p.seat}">${ask[1]}</label>` : ''}</li>`;
+    }).join('');
+    screen(`<p>${esc(view.name)}. ${saved ? 'Already saved decks stay as they are.' : 'The cards stay in your cube.'}</p>
+      <ul class="decks">${items}</ul>${gone}`, '<button type="button" class="btn btn-primary" id="save"></button>');
+
+    const button = document.getElementById('save');
+    const ticked = name => [...main.querySelectorAll(`[data-ask="${name}"]:checked`)].map(box => +box.value);
+    function count() {
+      const n = shown.filter(p => p.status === 'new').length + ticked('replace').length + ticked('restore').length;
+      button.textContent = n === 1 ? 'Save 1 deck' : `Save ${n} decks`;
+      button.disabled = !n;
+    }
+    main.addEventListener('change', count);
+    count();
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const done = await post('/api/drafts', { draft, replace: ticked('replace'), restore: ticked('restore') });
+        sessionStorage.removeItem('dd-draft');
+        location.href = done.group_id ? `/deck-groups/${done.group_id}` : '/decks';
+      } catch (e) {
+        button.disabled = false;
+        DD.toast(e.message);
+      }
+    });
+  }
+
+  async function start() {
+    const raw = sessionStorage.getItem('dd-draft');
+    if (!raw) return line('There is no draft here. Open this page from a finished draft at the table.');
+    const { draft, refused } = decode(raw);
+    if (refused) return line(refused);
+    if (VIEW.no_account) return line('This account has no cubes here, so there is nothing to save.');
+    if (!VIEW.signed_in) return signedOut(draft);
+    try {
+      signedIn(draft, await post('/api/drafts/preview', { draft }));
+    } catch (e) {
+      line(e.message);
+    }
+  }
+  start();
+})();
+</script>
+</body>
+</html>

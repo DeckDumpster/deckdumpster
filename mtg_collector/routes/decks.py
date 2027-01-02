@@ -467,9 +467,10 @@ def deck_expected_swap(get_conn, deck_id: int, data: dict):
         if old["oracle_id"] != new["oracle_id"]:
             return Json(
                 {"error": "Printings must be the same card"}, 400)
+        # A printing planned in two finishes moves whole.
         row = conn.execute(
-            "SELECT zone, quantity FROM deck_expected_cards "
-            "WHERE deck_id = ? AND printing_id = ?",
+            "SELECT zone, SUM(quantity) AS quantity FROM deck_expected_cards "
+            "WHERE deck_id = ? AND printing_id = ? GROUP BY zone ORDER BY MIN(id) LIMIT 1",
             (deck_id, old_pid),
         ).fetchone()
         if not row:
@@ -481,7 +482,12 @@ def deck_expected_swap(get_conn, deck_id: int, data: dict):
             (deck_id, old_pid),
         )
         conn.execute(
-            "INSERT OR REPLACE INTO deck_expected_cards "
+            "DELETE FROM deck_expected_cards "
+            "WHERE deck_id = ? AND printing_id = ? AND zone = ?",
+            (deck_id, new_pid, zone),
+        )
+        conn.execute(
+            "INSERT INTO deck_expected_cards "
             "(deck_id, printing_id, zone, quantity) VALUES (?, ?, ?, ?)",
             (deck_id, new_pid, zone, quantity),
         )
@@ -552,7 +558,10 @@ def deck_acquire(get_conn, deck_id: int):
             return Json({"error": "Deck not found"}, 404)
         if not repo.cards_to_acquire(deck_id):
             return Json({"error": "Deck has no expected cards"}, 400)
-        result = repo.acquire_expected_cards(deck_id)
+        try:
+            result = repo.acquire_expected_cards(deck_id)
+        except ValueError as e:
+            return Json({"error": str(e)}, 409)
         conn.commit()
     finally:
         conn.close()
@@ -599,7 +608,10 @@ def deck_materialize(get_conn, deck_id: int, leave: tuple | list = ()):
         from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
         if deck["state_id"] == DECK_STATE_CONSTRUCTED:
             return Json({"error": "Deck is already constructed"}, 400)
-        result = repo.materialize_deck(deck_id, leave=leave)
+        try:
+            result = repo.materialize_deck(deck_id, leave=leave)
+        except ValueError as e:
+            return Json({"error": str(e)}, 409)
         conn.commit()
     finally:
         conn.close()

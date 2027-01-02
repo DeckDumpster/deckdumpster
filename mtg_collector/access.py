@@ -33,6 +33,7 @@ ENV_AUD = "MTGC_ACCESS_AUD"
 ENV_JWKS_URL = "MTGC_ACCESS_JWKS_URL"
 ENV_MULTITENANT = "MTGC_MULTITENANT"
 ENV_SHARING = "MTGC_SHARING"
+ENV_DRAFTS = "MTGC_DRAFTS"
 _ENV_ALL = (ENV_TEAM_DOMAIN, ENV_AUD, ENV_JWKS_URL)
 
 HEADER = "cf-access-jwt-assertion"
@@ -73,6 +74,12 @@ def sharing_enabled(environ=None) -> bool:
     without accounts has nobody to share with."""
     raw = (environ if environ is not None else os.environ).get(ENV_SHARING, "")
     return raw.strip().lower() in ("1", "true", "yes", "on") and multitenant_enabled(environ)
+
+
+def drafts_enabled(environ=None) -> bool:
+    """The `/draft` page and the saving behind it. On unless set to off."""
+    raw = (environ if environ is not None else os.environ).get(ENV_DRAFTS, "")
+    return raw.strip().lower() not in ("0", "false", "no", "off")
 
 
 def load_config(environ=None) -> AccessConfig | None:

@@ -11,7 +11,7 @@ from mtg_collector.db.enrich import (
     enrich_price_joins,
 )
 
-SCHEMA_VERSION = 74
+SCHEMA_VERSION = 75
 
 
 class SchemaIntegrityError(Exception):
@@ -175,10 +175,12 @@ CREATE TABLE IF NOT EXISTS deck_expected_cards (
     printing_id TEXT NOT NULL REFERENCES printings(printing_id),
     zone TEXT NOT NULL DEFAULT 'mainboard',
     quantity INTEGER NOT NULL DEFAULT 1,
-    finish TEXT,
-    UNIQUE(deck_id, printing_id, zone)
+    finish TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_deck_expected_deck ON deck_expected_cards(deck_id);
+-- One line a printing, zone and finish; COALESCE, or two rows of no finish would both stand.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deck_expected_line
+    ON deck_expected_cards(deck_id, printing_id, zone, COALESCE(finish, ''));
 
 -- Deck card membership (join table — replaces collection.deck_id)
 CREATE TABLE IF NOT EXISTS deck_cards (
@@ -1094,6 +1096,48 @@ END;
 
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + HOLDINGS_OUTBOX_SQL
 
+# A finished draft saved as decks.  The record names its cube, group and decks by id, so
+# any of them may be renamed; the triggers forget one that is deleted, without foreign
+# keys, which split-DB mode runs without.  A player with no deck_id had it deleted.
+DRAFTS_SQL = """
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    table_id TEXT NOT NULL UNIQUE,      -- the virtual table's id for the draft
+    cube_id INTEGER,
+    kind TEXT NOT NULL,
+    made TEXT NOT NULL,
+    name TEXT NOT NULL,
+    group_id INTEGER,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_drafts_group ON drafts(group_id);
+CREATE TABLE IF NOT EXISTS draft_players (
+    draft_id INTEGER NOT NULL REFERENCES drafts(id),
+    seat INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    packs TEXT NOT NULL,                -- JSON list of pack deck ids
+    deck_id INTEGER,
+    PRIMARY KEY (draft_id, seat)
+);
+CREATE INDEX IF NOT EXISTS idx_draft_players_deck ON draft_players(deck_id);
+CREATE TRIGGER IF NOT EXISTS draft_players_follow_deck_delete
+BEFORE DELETE ON decks
+BEGIN
+    UPDATE draft_players SET deck_id = NULL WHERE deck_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS drafts_follow_group_delete
+BEFORE DELETE ON deck_groups
+BEGIN
+    UPDATE drafts SET group_id = NULL WHERE group_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS drafts_follow_cube_delete
+BEFORE DELETE ON cubes
+BEGIN
+    UPDATE drafts SET cube_id = NULL WHERE cube_id = OLD.id;
+END;
+"""
+USER_SCHEMA_SQL = USER_SCHEMA_SQL + DRAFTS_SQL
+
 
 # What a tenant file holds: collection, decks, binders, wishlist, orders, ingest,
 # settings and the growth cache.  Never a catalog table (sp-y8iflb).
@@ -1443,6 +1487,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v72_to_v73(conn)
         if current < 74:
             _migrate_v73_to_v74(conn)
+        if current < 75:
+            _migrate_v74_to_v75(conn)
 
     # Record schema version
     conn.execute(
@@ -3648,6 +3694,29 @@ def _migrate_v72_to_v73(conn: sqlite3.Connection):
         "CREATE INDEX IF NOT EXISTS idx_printings_flavor_name"
         " ON printings(flavor_name, printing_id) WHERE flavor_name IS NOT NULL"
     )
+
+
+def _migrate_v74_to_v75(conn: sqlite3.Connection):
+    """The saved drafts' tables, and one expected line a printing, zone *and finish*.
+    The catalogue file holds no decks."""
+    tables = {r[0] for r in conn.execute(
+        "SELECT name FROM main.sqlite_master WHERE type = 'table'")}
+    if "decks" not in tables:
+        return
+    if "deck_expected_cards" in tables:
+        # Copied out and back: a rename would reparse every view in the file.
+        columns = "id, deck_id, printing_id, zone, quantity, finish"
+        conn.execute(f"CREATE TEMP TABLE expected_kept AS SELECT {columns} FROM main.deck_expected_cards")
+        conn.execute("DROP TABLE main.deck_expected_cards")
+        start = USER_SCHEMA_SQL.index("CREATE TABLE IF NOT EXISTS deck_expected_cards")
+        end = USER_SCHEMA_SQL.index("-- Deck card membership")
+        for statement in re.sub(r"--[^\n]*", "", USER_SCHEMA_SQL[start:end]).split(";"):
+            if statement.strip():
+                conn.execute(statement)
+        conn.execute(f"INSERT INTO deck_expected_cards ({columns}) SELECT {columns} FROM expected_kept")
+        conn.execute("DROP TABLE expected_kept")
+    # A trigger cannot be split on ";", and CREATE ... IF NOT EXISTS is safe to run whole.
+    conn.executescript(DRAFTS_SQL)
 
 
 def _migrate_v73_to_v74(conn: sqlite3.Connection):

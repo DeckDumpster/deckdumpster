@@ -143,7 +143,10 @@ def _set_deck_lines(tenant: _Tenant, args: dict) -> dict:
                     f"more than one line for printing_id {card['printing_id']!r} "
                     f"in zone {card['zone']} and finish {card['finish']}")
             seen.add(key)
-        missing = repo.assign_copies(deck_id, cards)["missing"]
+        try:
+            missing = repo.assign_copies(deck_id, cards)["missing"]
+        except ValueError as e:
+            raise Refusal(str(e)) from None
         if missing:
             short = "\n".join(
                 f"- {m['name']} (printing_id {m['printing_id']}, {m['zone']}): "
@@ -402,7 +405,8 @@ TOOLS = (
         _update_deck, _prepare_update_deck),
     ToolSpec(
         "set_deck_lines",
-        "Set which owned copies a deck holds: one per card the lines ask for. Copies the "
+        "Set which owned copies a deck holds: one per card the lines ask for. Refused for "
+        "a deck from a saved draft. Copies the "
         "deck already holds are kept where a line still names them, and the rest are "
         "released. If any line is short the whole call is refused, nothing changes, and "
         "the short lines are named. Any printing of the card in the line's finish may "

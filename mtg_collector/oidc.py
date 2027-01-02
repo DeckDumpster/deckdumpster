@@ -62,7 +62,7 @@ import requests
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from mtg_collector.cli.page_routes import INVITE_PATH
+from mtg_collector.cli.page_routes import DRAFT_PATH, INVITE_PATH
 from mtg_collector.mcp_auth import SKILL_CLIENT_PATH, McpAuth, Refusal
 from mtg_collector.table_access import TABLE_PATH
 
@@ -595,6 +595,14 @@ class OidcMiddleware:
                 await send(message)
 
             await self.app(scope, receive, send_renewed)
+            return
+        # So does a finished draft: its page holds nobody's data, and puts the draft
+        # aside before anyone is sent to sign in.
+        if scope["method"] == "GET" and DRAFT_PATH.fullmatch(path):
+            scope["mtgc.visitor"] = True
+            if user is not None:
+                scope["mtgc.no_account"] = True
+            await self.app(scope, receive, send)
             return
         if user is not None:
             response: Response = HTMLResponse(FORBIDDEN_HTML, status_code=403)

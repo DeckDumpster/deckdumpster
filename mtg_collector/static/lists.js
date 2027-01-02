@@ -385,8 +385,11 @@
     folder: null,
     groups: { none: KINDS.decks.groups.none, ...KINDS.decks.groups },
     actions: () => [{ label: 'New deck', primary: true, onSelect: () => newDeck() }, { label: 'Edit', onSelect: () => editGroup() }],
-    more: [{ label: 'Release all decks…', onSelect: () => releaseGroup() },
-      { label: 'Delete group…', danger: true, onSelect: () => deleteGroup() }],
+    get more() {
+      return [{ label: 'Release all decks…', onSelect: () => releaseGroup() },
+        { label: 'Delete group…', danger: true, onSelect: () => deleteGroup() },
+        ...(group?.draft_id ? [{ label: 'Delete this draft…', danger: true, onSelect: () => deleteDraft() }] : [])];
+    },
     facts: rows => [stat(group.decks.length, 'deck'), stat(group.card_count, 'card'), { value: money(group.total_value), label: '' }, ...stateKey(rows)],
   };
 
@@ -753,6 +756,14 @@
     `Release ${decks}`, async () => {
       await call(`${groupUrl}/release`, {});
     });
+  }
+
+  function deleteDraft() {
+    formSheet('Delete this draft?', `<p>The draft's decks and ${esc(group.name)} are deleted. Your cube and collection are not changed.</p>`,
+    'Delete draft', async () => {
+      await call(`/api/drafts/${group.draft_id}`, undefined, 'DELETE');
+      return '/decks';
+    }, 'btn-danger');
   }
 
   function deleteGroup() {
