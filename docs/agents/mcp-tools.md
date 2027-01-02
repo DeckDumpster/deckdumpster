@@ -67,6 +67,8 @@ because a whole cube is more than an agent's client accepts; the page's routes s
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
+`list_drafts`, `get_draft` and `delete_draft` read and delete saved drafts through
+`DraftRepository`, as `DELETE /api/drafts/<id>` does. Saving one is the page's alone.
 The wishlist tools and `/api/wishlist` share `WishlistRepository` and
 `db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
 a named set or number with no such printing is refused, never saved as "any printing".

@@ -28,7 +28,8 @@ collection_views (id PK)         — saved filters + column layout for the colle
 - `ingest_images` — persistent web ingest pipeline state (`READY_FOR_OCR` → `PROCESSING` → `DONE` / `ERROR`).
 - `ingest_lineage` — maps collection entries back to the source image.
 - `decks`, `deck_cards`, `deck_states` — decks with format, sleeve, box, location, and Jumpstart/precon origin metadata.
-- `deck_expected_cards` — expected card list (precons, Jumpstart). Keyed on `printing_id`; completeness compared via `oracle_id` join.
+- `deck_expected_cards` — expected card list (precons, Jumpstart, drafts). One line a deck, printing, zone and finish; a writer that adds to a line adds to the printing's line whatever its finish (`DeckRepository.plan_more`). Completeness compared via `oracle_id` join.
+- `drafts`, `draft_players` — saved drafts: the cube, group and each player's deck by id, forgotten by trigger when one is deleted.
 - `binders` — colour, type, storage location.
 - `cube_metadata` — a cube's flat key/value map, one row per key, set by clients and never interpreted by the server; `list_cubes` filters by it.
 - `boxes` — name and description. A copy is in at most one binder or box (`collection.box_id`, held by a CHECK).

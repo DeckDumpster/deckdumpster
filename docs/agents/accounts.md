@@ -50,9 +50,9 @@ cards; anything that shows them asks it on each request. The rows are in
 `$MTGC_HOME/sharing.sqlite` (`db/sharing.py`): in no backup or replica, deleted by
 `deploy/restore.sh`, and cleared for an account by `detach`, `reattach` and `purge`.
 
-`/invite/<token>` is the one page open to someone not signed in or with no account
-(`PUBLIC_ROUTES`, GET only). No tenant is bound for them, so `routes/pages.py` writes its
-stylesheets and scripts into the document, `/static` being closed to them. A sign-in
+`/invite/<token>` and `/draft` are the pages open to someone not signed in or with no account
+(`PUBLIC_ROUTES`, GET only). `routes/pages.py` writes their stylesheets and scripts into the
+document, `/static` being closed to them. Neither holds anything of anybody's for a stranger. A sign-in
 refused for its group, coming from an invite, is answered with the same page.
 
 ### Friends' files
