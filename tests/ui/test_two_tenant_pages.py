@@ -32,6 +32,7 @@ def _urls(ids):
         "/deck-builder/": f"/deck-builder/{ids['deck']}",
         "/decks/": f"/decks/{ids['deck']}",
         "/deck-groups/": f"/deck-groups/{ids['group']}",
+        "/drafts/": "/drafts/1",
         "/sets/": "/sets/dsk",
         "/card/": "/card/dsk/1",
         "/batches/": f"/batches/{ids['batch']}",

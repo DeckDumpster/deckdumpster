@@ -384,7 +384,8 @@
     empty: 'No decks in this group yet. A new deck made here is filed in the group.',
     folder: null,
     groups: { none: KINDS.decks.groups.none, ...KINDS.decks.groups },
-    actions: () => [{ label: 'New deck', primary: true, onSelect: () => newDeck() }, { label: 'Edit', onSelect: () => editGroup() }],
+    actions: () => [...(group?.draft_id ? [{ label: 'Pull list', href: `/drafts/${group.draft_id}` }] : []),
+      { label: 'New deck', primary: true, onSelect: () => newDeck() }, { label: 'Edit', onSelect: () => editGroup() }],
     get more() {
       return [{ label: 'Release all decks…', onSelect: () => releaseGroup() },
         { label: 'Delete group…', danger: true, onSelect: () => deleteGroup() },

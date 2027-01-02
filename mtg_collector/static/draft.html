@@ -160,7 +160,7 @@ if (!VIEW.signed_in) document.querySelector('.site').dataset.bare = '';
       try {
         const done = await post('/api/drafts', { draft, replace: ticked('replace'), restore: ticked('restore') });
         sessionStorage.removeItem('dd-draft');
-        location.href = done.group_id ? `/deck-groups/${done.group_id}` : '/decks';
+        location.href = `/drafts/${done.draft_id}`;
       } catch (e) {
         button.disabled = false;
         DD.toast(e.message);

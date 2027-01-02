@@ -28,6 +28,7 @@ SAMPLES = {
     "/sets/": "/sets/fdn",
     "/card/": "/card/fdn/1",
     "/invite/": "/invite/abc",
+    "/drafts/": "/drafts/1",
     "/batches/": "/batches/1",
     "/orders/": "/orders/1",
     "/cubes/": "/cubes/1",

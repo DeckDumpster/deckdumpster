@@ -56,6 +56,8 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/collection", "collection.html"),
     # /draft#… → a finished draft from the virtual table, to save as decks
     PageRoute("/draft", "draft.html"),
+    # /drafts/:id → a saved draft's pull list (JS reads pathname)
+    PageRoute("/drafts/", "pull.html", parametrized=True),
     PageRoute("/sealed", "sealed.html"),
     PageRoute("/deck-builder", "builder.html"),
     PageRoute("/deck-builder/", "builder.html", parametrized=True),

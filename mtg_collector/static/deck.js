@@ -178,7 +178,8 @@
       : `<button type="button" class="linkbtn bad" data-tab="stats">${VALID.problems.length} not legal</button>`;
     const facts = `<span><b class="num">${n}</b>${size ? `<span class="not-phone"> of ${size}</span>` : ''} cards</span><span><b class="num">${money(d.total_value)}</b></span>
       ${legal}${d.deck_group && !(d.draft_id && d.deck_group_id === d.draft_group_id) ? `<a id="group" href="/deck-groups/${d.deck_group_id}">${esc(d.deck_group)}</a>` : ''}${
-      !d.draft_id ? '' : d.draft_group_id ? `<a id="draft" href="/deck-groups/${d.draft_group_id}">From ${esc(d.draft_name)}</a>` : `<span id="draft">From ${esc(d.draft_name)}</span>`}`;
+      !d.draft_id ? '' : d.draft_group_id ? `<a id="draft" href="/deck-groups/${d.draft_group_id}">From ${esc(d.draft_name)}</a>` : `<span id="draft">From ${esc(d.draft_name)}</span>`}${
+      d.draft_id ? `<a id="pull" href="/drafts/${d.draft_id}">Pull list</a>` : ''}`;
     const led = d.format === 'commander';
     $('titles').innerHTML = DD.deckTitle({ deck: d, facts, open: led && COMMANDER ? `data-i="${COMMANDER.i}"` : '',
       commander: led && COMMANDER ? { ...COMMANDER, colors: arr(COMMANDER.color_identity) } : null,

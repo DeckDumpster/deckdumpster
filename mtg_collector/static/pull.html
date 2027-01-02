@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>deckdumpster — pull list</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. */
+.pull { max-width: 720px; margin: 0 auto; padding: var(--space-3) var(--space-3) var(--space-12); }
+.pull h1 { margin: 0; flex: 1; font-size: var(--text-xl); line-height: var(--leading-tight); }
+.pull p { margin: var(--space-1) 0 var(--space-2); color: var(--text-muted); }
+.pull h2 { display: flex; justify-content: space-between; margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); color: var(--text-muted); }
+.top, .tools, .foot { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.tools .seg { flex-wrap: wrap; max-width: 100%; }
+#count { margin-left: auto; font-weight: var(--weight-strong); }
+#bar { margin-top: var(--space-2); }
+#bar .progress { display: flex; --progress-w: 100%; }
+#bar .num { display: none; }
+.lines { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.lines li + li { border-top: 1px solid var(--border); }
+.lines label { display: flex; gap: var(--space-2); align-items: center; min-height: var(--tap); padding: var(--space-1) var(--space-3); cursor: pointer; touch-action: manipulation; }
+.lines input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--ok); }
+.lines .no { flex: none; width: 44px; text-align: center; color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-tight); }
+.lines .no small { display: block; }
+.lines img { flex: none; width: 56px; height: 40px; object-fit: cover; object-position: top center; border-radius: var(--radius-sm); }
+.lines .what { flex: 1; min-width: 0; line-height: var(--leading-tight); overflow-wrap: anywhere; }
+.lines .what small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.lines .to { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); max-width: 45%; }
+.lines .to .badge { white-space: normal; height: auto; min-height: 20px; overflow-wrap: anywhere; }
+.lines input:checked ~ .what { text-decoration: line-through; color: var(--text-muted); }
+.lines input:disabled ~ .what { color: var(--text-muted); }
+.foot { margin-top: var(--space-3); }
+.foot a { margin-left: auto; }
+</style>
+</head>
+<body>
+<div class="site" data-current="/decks"></div>
+<main class="pull"></main>
+<script src="/static/components.js"></script>
+<script>
+(function () {
+  const main = document.querySelector('main'), esc = DD.esc;
+  const id = location.pathname.split('/').filter(Boolean)[1];
+  const asked = new URLSearchParams(location.search);
+  // What is looked at is in the address; what is ticked is on the server.
+  const S = { back: asked.get('back') === '1', seat: asked.get('seat'), left_out: asked.get('left_out') === '1', sort: asked.get('sort') };
+  // One request at a time, in the order asked, so a late answer never draws over a newer tick.
+  let queue = Promise.resolve(), waiting = 0, LIST = null;
+
+  function query() {
+    const q = new URLSearchParams();
+    if (S.back) q.set('back', '1');
+    if (S.seat !== null) q.set('seat', S.seat);
+    if (S.left_out) q.set('left_out', '1');
+    if (S.sort === 'name') q.set('sort', 'name');
+    return q.size ? `?${q}` : '';
+  }
+  const url = () => `/api/drafts/${id}/pull${query()}`;
+
+  const seg = (name, options, chosen) => `<div class="seg" role="group" aria-label="${name}">${options.map(([set, value, label]) =>
+    `<button type="button" data-set="${set}" data-value="${esc(value)}" aria-pressed="${value === chosen}">${esc(label)}</button>`).join('')}</div>`;
+  const COLOURS = ['badge-accent', 'badge-friend', '', 'badge-warn'];
+  const player = seat => LIST.players.find(p => p.seat === seat);
+  const chip = (seat, words) => `<span class="badge ${COLOURS[seat]}">${esc(words)}</span>`;
+  function chips(line) {
+    // Put back names no one: only how many.
+    if (LIST.back) return line.need > 1 ? chip(null, `×${line.need}`) : '';
+    return line.players.map(p => chip(p.seat, p.count > 1 ? `${player(p.seat).name} ×${p.count}` : player(p.seat).name)).join('');
+  }
+
+  const box = line => `<input type="checkbox" data-line="${esc(line.key)}"${line.ticked ? ' checked' : ''}${line.have === 0 ? ' disabled' : ''}>`;
+  const inUse = line => line.claimed_by.length ? [`In use: ${line.claimed_by.join(', ')}`] : [];
+
+  function packRow(line) {
+    const notes = [line.have ? `${line.cards} cards` : 'No longer in the cube', ...inUse(line)];
+    return `<li><label>${box(line)}${line.picture ? `<img src="${esc(line.picture)}" alt="" loading="lazy">` : ''}<span class="what">${esc(line.name)}<small>${esc(notes.join(' · '))}</small></span><span class="to">${chips(line)}</span></label></li>`;
+  }
+
+  function cardRow(line) {
+    const notes = [DD.listType(line)];
+    if (line.both_copies) notes.push('Both copies, sleeved opposite ways');
+    if (line.printings.length > 1) notes.push(line.printings.map(p => `${p.set} ${p.number} ×${p.count}`).join(' + '));
+    if (line.printings.some(p => p.count && p.finish !== 'nonfoil')) notes.push(line.printings.every(p => p.finish !== 'nonfoil') ? 'Foil' : 'One is foil');
+    if (!line.have) notes.push('Not in the cube');
+    else if (line.have < line.need) notes.push(`The cube holds ${line.have} of ${line.need}`);
+    notes.push(...inUse(line));
+    const peek = DD.peek.attr({ name: line.name, rarity: line.rarity, image: line.picture, finish: line.finish });
+    return `<li><label>${box(line)}<span class="no">${esc(line.number)}<small>${esc(line.set)}</small></span><span class="what"${peek}>${DD.cardName(line)}<small>${esc(notes.filter(Boolean).join(' · '))}</small></span><span class="to">${chips(line)}</span></label></li>`;
+  }
+
+  const landsRow = row => `<li><label>${box(row)}<span class="no"></span><span class="what">${esc(row.lands.map(l => `${l.name} ${l.count}`).join(', '))}</span><span class="to">${chip(row.seat, player(row.seat).name)}</span></label></li>`;
+
+  const ul = rows => `<ul class="lines">${rows.join('')}</ul>`;
+
+  function lines() {
+    const packs = LIST.kind === 'packs', row = packs ? packRow : cardRow;
+    if (!LIST.lines.length) return LIST.lands.length ? '' : '<div class="empty"><p>Nothing to pull.</p></div>';
+    if (LIST.order !== 'rarity') return ul(LIST.lines.map(row));
+    const headed = new Map();
+    for (const line of LIST.lines) {
+      if (!headed.has(line.heading)) headed.set(line.heading, []);
+      headed.get(line.heading).push(line);
+    }
+    return [...headed].map(([heading, group]) =>
+      `<h2><span>${esc(heading)}</span><span class="num">${group.reduce((n, l) => n + l.have, 0)}</span></h2>${ul(group.map(row))}`).join('');
+  }
+
+  function counted() {
+    const unit = LIST.kind === 'packs' ? 'packs' : 'cards';
+    document.getElementById('count').textContent = `${LIST.put_back && LIST.back ? 'Put back · ' : ''}${LIST.ticked} of ${LIST.total} ${unit}`;
+    document.getElementById('bar').innerHTML = LIST.total ? DD.progress(LIST.ticked, LIST.total, '') : '';
+  }
+
+  function draw() {
+    const packs = LIST.kind === 'packs';
+    const how = LIST.back ? 'Everything from this draft, in the order your cube is kept.'
+      : packs ? 'Take these packs out of the cube. Each player shuffles theirs together.'
+        : 'Go through the cube once. Each line says whose pile the card goes to.';
+    const who = seg('Whose decks', [['seat', null, 'All decks'], ...LIST.players.map(p => ['seat', String(p.seat), p.name])], S.seat);
+    // A cube kept by name would give the same list both ways.
+    const sort = !packs && LIST.cube_order === 'rarity'
+      ? seg('Order', [['sort', null, 'As it’s kept'], ['sort', 'name', 'Name']], S.sort) : '';
+    document.title = `${LIST.back ? 'Put back' : 'Pull list'} — ${LIST.name} — deckdumpster`;
+    main.innerHTML = `<div class="top"><h1>${LIST.back ? 'Put back' : 'Pull list'}</h1>${seg('Pull or put back', [['back', false, 'Pull'], ['back', true, 'Put back']], S.back)}</div>
+      <p>${esc(LIST.name)}. ${how}</p>
+      <div class="tools">${who}${sort}<b id="count" class="num" aria-live="polite"></b></div><div id="bar"></div>
+      ${lines()}${LIST.lands.length ? `<h2>Basic lands, not from the cube</h2>${ul(LIST.lands.map(landsRow))}` : ''}
+      <div class="foot">${packs || LIST.back ? '' : `<button type="button" class="btn" data-set="left_out" data-value="${!S.left_out}">${S.left_out ? 'Hide the cards left out' : 'Add the cards left out'}</button>`}
+        <a class="btn" href="${LIST.group_id ? `/deck-groups/${LIST.group_id}` : '/decks'}">Back to the draft</a></div>`;
+    counted();
+  }
+
+  // After a tick only the boxes and the count change, so nothing moves under the thumb.
+  function settle() {
+    const ticked = new Map([...LIST.lines, ...LIST.lands].map(l => [l.key, l.ticked]));
+    for (const input of main.querySelectorAll('[data-line]')) input.checked = ticked.get(input.dataset.line);
+    counted();
+  }
+
+  function fail(message) {
+    main.innerHTML = `<div class="empty"><p>${esc(message)}</p><a class="btn" href="/decks">Decks</a></div>`;
+  }
+
+  function load() {
+    queue = queue.then(async () => {
+      LIST = await DD.fetchJson(url(), undefined, 'the pull list');
+      draw();
+    }).catch(e => { fail(e.message); });
+  }
+
+  main.addEventListener('click', e => {
+    const button = e.target.closest('[data-set]');
+    if (!button) return;
+    const { set, value } = button.dataset;
+    S[set] = value === 'null' ? null : set === 'seat' || set === 'sort' ? value : value === 'true';
+    history.replaceState(null, '', location.pathname + query());
+    load();
+  });
+
+  main.addEventListener('change', e => {
+    const input = e.target.closest('[data-line]');
+    if (!input) return;
+    const body = JSON.stringify({ line: input.dataset.line, ticked: input.checked }), at = url();
+    waiting += 1;
+    queue = queue.then(async () => {
+      try {
+        const answer = await DD.fetchJson(at, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, 'the tick');
+        waiting -= 1;
+        if (!waiting) { LIST = answer; settle(); }
+      } catch (err) {
+        waiting -= 1;
+        DD.toast(`Not ticked: ${err.message}`);
+        LIST = await DD.fetchJson(url(), undefined, 'the pull list');
+        draw();
+      }
+    }).catch(err => { fail(err.message); });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

@@ -7,9 +7,10 @@ from contextlib import closing
 
 from mtg_collector.db.connection import open_connection
 from mtg_collector.services.drafts import save_draft
+from mtg_collector.services.pull_list import pull_list
 from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
 
-EXPECTED_TOOLS = {"list_drafts", "get_draft", "delete_draft"}
+EXPECTED_TOOLS = {"list_drafts", "get_draft", "delete_draft", "get_pull_list", "tick_pull_list"}
 
 
 def _saved(world):
@@ -47,3 +48,21 @@ def test_set_deck_lines_refuses_a_drafts_deck_and_fills_an_ordinary_one(world):
 
     assert "from a draft" in world.refused("set_deck_lines", id=deck_id, lines=lines)
     assert world.ok("set_deck_lines", id=world.deck(), lines=lines)["lines"][0]["reserved"] == 1
+
+
+def test_an_agent_ticks_a_pull_list_and_the_page_reads_the_same_ticks(world):
+    draft_id, _ = _saved(world)
+    held = [c["copy_id"] for c in world.ok("get_card", printing_id=world.one["printing_id"])["copies"]]
+    cube = world.ok("get_draft", id=draft_id)["cube_id"]
+    world.ok("hold_cube_copies", id=cube, copy_ids=held)
+    assert world.ok("update_cube", id=cube, order="rarity")["cube"]["order"] == "rarity"
+
+    (line,) = world.ok("get_pull_list", id=draft_id)["lines"]
+    assert (line["need"], line["ticked"]) == (1, False)
+    done = world.ok("tick_pull_list", id=draft_id, line=line["key"], ticked=True)
+    assert (done["ticked"], done["total"], done["order"]) == (1, 1, "rarity")
+
+    with closing(open_connection(world.db)) as conn:
+        assert pull_list(conn, draft_id) == done  # what GET /api/drafts/<id>/pull answers
+    assert "not on this list" in world.refused("tick_pull_list", id=draft_id, line="x", ticked=True)
+    assert "not found" in world.refused("get_pull_list", id=draft_id + 1)
