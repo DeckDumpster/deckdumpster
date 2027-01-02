@@ -658,8 +658,19 @@ def test_an_add_takes_every_wishlist_entry_it_fulfilled_off_the_collection_page(
 
 
 def test_a_query_suggestion_already_known_is_offered_while_the_rest_are_still_loading(page):
-    asked = []
-    page.route("**/api/search-suggest*", lambda route: asked.append(route))
+    # Answer key=binder only once "Any binder" has been seen without it, whether the
+    # browser's fetch reaches the route before or after the hint appears.
+    binder_reply = None
+    held = {}
+
+    def suggest(route):
+        key = parse_qs(urlparse(route.request.url).query).get("key", [""])[0]
+        if key == "binder" and binder_reply is not None:
+            route.fulfill(json=binder_reply)
+        else:
+            held[key] = route
+
+    page.route("**/api/search-suggest*", suggest)
     page.locator("#search-input").fill("deck:")
     expect(page.locator("#ac-dropdown .ac-hint")).to_have_text(["Any deck"])
 
@@ -668,7 +679,10 @@ def test_a_query_suggestion_already_known_is_offered_while_the_rest_are_still_lo
 
     page.locator("#search-input").fill("binder:")
     expect(page.locator("#ac-dropdown .ac-hint")).to_have_text(["Any binder"])
-    asked[-1].fulfill(status=200, content_type="application/json", body='[{"value": "trades"}]')
+
+    binder_reply = [{"value": "trades"}]
+    if "binder" in held:
+        held.pop("binder").fulfill(json=binder_reply)
     expect(page.locator("#ac-dropdown .ac-label")).to_have_text(["*", "trades"])
 
 
