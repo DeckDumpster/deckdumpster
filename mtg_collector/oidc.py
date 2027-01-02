@@ -484,8 +484,9 @@ class OidcMiddleware:
     A changing request let in by a cookie or an Access token must also come from this
     site (``Oidc.own_origin``). That is checked here, in front of every route.
 
-    Browser navigations are sent to /auth/login (never from the virtual table's two
-    addresses, ``TABLE_PATH``); in-page requests (fetch/XHR) get a 401 the page turns into that redirect. A user
+    Browser navigations are sent to /auth/login (never from what the virtual table
+    reads, ``TABLE_PATH``); in-page requests (fetch/XHR) get a 401 the page turns into
+    that redirect. A user
     signed in outside the group gets the 403 page. Public probes and automation
     (bearer token) pass. With a resource server configured, ``/mcp`` is judged by the
     access token alone, and so is an ``/api/*`` request that presents a bearer; this
