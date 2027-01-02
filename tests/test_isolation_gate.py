@@ -21,6 +21,7 @@ from starlette.testclient import TestClient
 
 from mtg_collector import access
 from mtg_collector.asgi_app import PUBLIC_ROUTES, create_app
+from mtg_collector.table_access import TABLE_WRITE_PATH
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import PAGE_ROUTES
 from mtg_collector.db import registry
@@ -192,9 +193,10 @@ def test_every_declared_route_demands_an_identity(world):
         for route in routes:
             if route in PUBLIC_ROUTES:
                 continue
+            expected = 404 if TABLE_WRITE_PATH.fullmatch(route) else 401
             for headers in ({}, {access.HEADER: "garbage"}, {access.HEADER: w.jwks.token(A_EMAIL, aud=["x"])}):
                 r = w.client.request(method, route, headers=headers)
-                assert r.status_code == 401, f"{method} {route} -> {r.status_code}"
+                assert r.status_code == expected, f"{method} {route} -> {r.status_code}"
 
 
 def test_unknown_paths_and_static_demand_an_identity_too(world):

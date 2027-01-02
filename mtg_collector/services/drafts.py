@@ -8,6 +8,7 @@ do and writes nothing; both check the whole draft first and refuse all of it.
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from datetime import date
@@ -23,9 +24,16 @@ from mtg_collector.db.models import (
     PrintingRepository,
 )
 from mtg_collector.services.deck_builder import BASIC_BY_COLOR
+from mtg_collector.services.table_cubes import deals_of
+from mtg_collector.utils import now_iso
 
 #: The link's JSON is never longer than this (four card drafts are about 12 KB).
 MAX_BYTES = 100_000
+#: PUT /api/play/drafts/{id} JSON body limit (a 16-seat 3-round draft is ~70 KB).
+MAX_TABLE_DRAFT_BYTES = 262_144
+
+DRAFT_STATES = ("under_way", "over", "abandoned")
+PACK_STATES = ("sealed", "drafted", "unused")
 
 
 
@@ -35,6 +43,14 @@ def _kind_name(kind: str) -> str:
 
 class DraftRefused(ValueError):
     """The draft is not saved, and this is why."""
+
+
+class DraftNotFound(DraftRefused):
+    """The cube the draft names does not belong to this account."""
+
+
+class DraftConflict(DraftRefused):
+    """The update disagrees with the draft already kept."""
 
 
 def _damaged(what: str) -> DraftRefused:
@@ -245,7 +261,7 @@ def _status(repo: DeckRepository, record: dict | None, player: dict) -> tuple:
     """(new | same | differs | deleted, the deck saved for the seat)."""
     saved = next((p for p in (record or {}).get("players", ()) if p["seat"] == player["seat"]),
                  None)
-    if saved is None:
+    if saved is None or (saved["deck_id"] is None and record.get("group_id") is None):
         return "new", None
     if saved["deck_id"] is None:
         return "deleted", None
@@ -317,3 +333,344 @@ def save_draft(conn, data, replace=(), restore=()) -> dict:
                           player["drafted_lands"], player["pack_name_of"])
     return {"draft_id": draft_id, "group_id": group_id,
             "saved": [player["seat"] for player, _ in plans]}
+
+
+# ===== Drafts sent by the virtual table (PUT /api/play/drafts/{table_id}) =====
+
+def _tkeys(value, keys: str, msg: str) -> dict:
+    if not isinstance(value, dict) or set(value) != set(keys.split()):
+        raise DraftRefused(msg)
+    return value
+
+
+def _twhole(value, low: int, high: int, msg: str) -> int:
+    if type(value) is not int or not low <= value <= high:
+        raise DraftRefused(msg)
+    return value
+
+
+def _ttext(value, length: int, msg: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > length:
+        raise DraftRefused(msg)
+    return value.strip()
+
+
+def parse_table_draft(table_id: str, data) -> dict:
+    """Validate the pure structure of a PUT /api/play/drafts/{table_id} body.
+
+    Never echoes card names, printing ids or secrets in any refusal.
+    """
+    tid = _ttext(table_id, 100, "draft id is invalid")
+    if "/" in tid:
+        raise DraftRefused("draft id is invalid")
+    if not isinstance(data, dict):
+        raise DraftRefused("invalid draft payload")
+    if type(data.get("v")) is not int or data["v"] != 1:
+        raise DraftRefused("unsupported draft version")
+    _tkeys(data, "v rev owner cube kind made state players packs half_decks",
+           "draft payload keys do not match")
+
+    rev = _twhole(data["rev"], 1, 2**63 - 1, "rev must be a positive whole number")
+    owner = _ttext(data["owner"], 200, "owner must be a non-empty string")
+    cube_id = _twhole(data["cube"], 1, 2**63 - 1, "cube must be a positive whole number")
+    kind = data["kind"]
+    if not isinstance(kind, str) or not re.fullmatch(r"[a-z][a-z0-9]{0,19}", kind):
+        raise DraftRefused("kind must be one lowercase word")
+    made = data["made"]
+    try:
+        if not isinstance(made, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", made):
+            raise ValueError
+        date.fromisoformat(made)
+    except ValueError:
+        raise DraftRefused("made must be a YYYY-MM-DD date") from None
+    state = data["state"]
+    if state not in DRAFT_STATES:
+        raise DraftRefused("state must be under_way, over, or abandoned")
+
+    raw_players = data["players"]
+    if not isinstance(raw_players, list) or not 1 <= len(raw_players) <= 16:
+        raise DraftRefused("players must be a list of 1 to 16 players")
+    seats, players = set(), []
+    for p in raw_players:
+        _tkeys(p, "seat name bot", "player keys do not match")
+        seat = _twhole(p["seat"], 0, 15, "player seat must be a whole number from 0 to 15")
+        if seat in seats:
+            raise DraftRefused("duplicate player seat")
+        seats.add(seat)
+        name = _ttext(p["name"], 60, "player name must be 1 to 60 characters")
+        if type(p["bot"]) is not bool:
+            raise DraftRefused("player bot must be a boolean")
+        players.append({"seat": seat, "name": name, "bot": p["bot"]})
+
+    raw_packs = data["packs"]
+    raw_half_decks = data["half_decks"]
+    if not isinstance(raw_packs, list) or len(raw_packs) > 100:
+        raise DraftRefused("packs must be a list of at most 100 packs")
+    if not isinstance(raw_half_decks, list) or len(raw_half_decks) > 100:
+        raise DraftRefused("half_decks must be a list of at most 100 half-decks")
+
+    allowed_pack_states = {
+        "under_way": ("sealed", "unused"),
+        "over": ("drafted", "unused"),
+        "abandoned": ("unused",),
+    }[state]
+
+    packs, half_decks = [], []
+    if kind == "packs":
+        if raw_packs:
+            raise DraftRefused("a pack draft has no packs")
+        if not raw_half_decks:
+            raise DraftRefused("half_decks must be a list of 1 to 100 half-decks")
+        seen_decks = set()
+        for hd in raw_half_decks:
+            _tkeys(hd, "deck_id taken_by", "half_deck keys do not match")
+            deck_id = _twhole(hd["deck_id"], 1, 2**63 - 1,
+                              "half_deck deck_id must be a positive whole number")
+            if deck_id in seen_decks:
+                raise DraftRefused("duplicate half_deck")
+            seen_decks.add(deck_id)
+            taken_by = hd["taken_by"]
+            if taken_by is not None and (type(taken_by) is not int or taken_by not in seats):
+                raise DraftRefused("half_deck taken_by must be null or a player seat")
+            half_decks.append({"deck_id": deck_id, "taken_by": taken_by})
+    else:
+        if raw_half_decks:
+            raise DraftRefused("only a pack draft has half_decks")
+        if state == "under_way" and not raw_packs:
+            raise DraftRefused("an under_way card draft must have at least one pack")
+        seen_numbers = set()
+        for pk in raw_packs:
+            _tkeys(pk, "number round seat state cards", "pack keys do not match")
+            number = _twhole(pk["number"], 1, 100,
+                             "pack number must be a whole number from 1 to 100")
+            if number in seen_numbers:
+                raise DraftRefused("duplicate pack number")
+            seen_numbers.add(number)
+            rnd = _twhole(pk["round"], 1, 50, "pack round must be a whole number from 1 to 50")
+            seat = pk["seat"]
+            if seat is not None and (type(seat) is not int or seat not in seats):
+                raise DraftRefused("pack seat must be null or a player seat")
+            pstate = pk["state"]
+            if pstate not in allowed_pack_states:
+                raise DraftRefused("pack state is not valid for this draft state")
+            raw_cards = pk["cards"]
+            if not isinstance(raw_cards, list) or not 1 <= len(raw_cards) <= 100:
+                raise DraftRefused("pack cards must be a list of 1 to 100 cards")
+            cards = []
+            for card in raw_cards:
+                _tkeys(card, "printing finish taken_by pick", "pack card keys do not match")
+                printing_id = _ttext(card["printing"], 100,
+                                     "pack card printing must be a non-empty string")
+                finish = _ttext(card["finish"], 40,
+                                "pack card finish must be a non-empty string")
+                taken_by = card["taken_by"]
+                if taken_by is not None and (type(taken_by) is not int or taken_by not in seats):
+                    raise DraftRefused("pack card taken_by must be null or a player seat")
+                pick = card["pick"]
+                if pick is not None:
+                    pick = _twhole(pick, 1, 100,
+                                   "pack card pick must be null or a whole number from 1 to 100")
+                if (taken_by is None) != (pick is None):
+                    raise DraftRefused("pack card taken_by and pick must be set together")
+                if pstate == "unused" and taken_by is not None:
+                    raise DraftRefused("an unused pack cannot have taken cards")
+                cards.append({"printing_id": printing_id, "finish": finish,
+                              "taken_by": taken_by, "pick": pick})
+            packs.append({"number": number, "round": rnd, "seat": seat,
+                          "state": pstate, "cards": cards})
+
+    return {
+        "table_id": tid, "rev": rev, "owner": owner, "cube_id": cube_id,
+        "kind": kind, "made": made, "state": state,
+        "players": players, "packs": packs, "half_decks": half_decks,
+    }
+
+
+def _check_pack_printings(conn, packs: list[dict]) -> None:
+    """Verify every printing and finish in ``packs`` exists locally; never names one."""
+    if not packs:
+        return
+    decks = DeckRepository(conn)
+    checked: set[tuple[str, str]] = set()
+    known_printings: set[str] = set()
+    for pack in packs:
+        for card in pack["cards"]:
+            key = (card["printing_id"], card["finish"])
+            if key in checked:
+                continue
+            pid, finish = key
+            if pid not in known_printings:
+                if PrintingRepository(conn).get(pid) is None or _card(conn, pid) is None:
+                    raise DraftRefused("a pack has a printing this site does not know")
+                known_printings.add(pid)
+            try:
+                decks._resolve_finish(pid, finish)
+            except ValueError:
+                raise DraftRefused("a pack has a finish that printing does not have") from None
+            checked.add(key)
+
+
+def put_table_draft(conn, parsed: dict) -> dict:
+    """Store or update a draft sent by the virtual table.
+
+    Caller commits; on refusal (DraftRefused / DraftNotFound / DraftConflict) nothing
+    is written. Never holds, assigns or moves a collection copy.
+    """
+    # Take the write lock first so concurrent puts serialize cleanly.
+    conn.execute("UPDATE drafts SET id = id WHERE 0")
+
+    _check_pack_printings(conn, parsed["packs"])
+
+    existing = conn.execute(
+        "SELECT id, cube_id, kind, made, name, group_id, state, rev "
+        "FROM drafts WHERE table_id = ?", (parsed["table_id"],)).fetchone()
+
+    if existing is not None and parsed["rev"] <= existing["rev"]:
+        return {"draft_id": existing["id"], "rev": existing["rev"], "changed": False}
+
+    cubes = CubeRepository(conn)
+    kind = parsed["kind"]
+    cube_id = parsed["cube_id"]
+    state = parsed["state"]
+    rev = parsed["rev"]
+    made = parsed["made"]
+
+    half_deck_rows: list[tuple] = []
+
+    if existing is None:
+        cube = cubes.get(cube_id)
+        if cube is None:
+            raise DraftNotFound("cube not found")
+        if kind != "packs":
+            deals = deals_of(cubes.owned_by_printing(cube_id), cube["source_rule"])
+            dealt: Counter = Counter()
+            for pack in parsed["packs"]:
+                for card in pack["cards"]:
+                    dealt[(card["printing_id"], card["finish"])] += 1
+            for key, count in dealt.items():
+                if count > deals.get(key, 0):
+                    raise DraftRefused(
+                        "the packs deal more copies of a card than the cube may deal")
+        else:
+            pack_names = {p["id"]: p["name"] for p in cubes.pack_names(cube_id)}
+            for pos, hd in enumerate(parsed["half_decks"]):
+                did = hd["deck_id"]
+                if did not in pack_names:
+                    raise DraftRefused("a half-deck in this draft is not one of this cube's")
+                half_deck_rows.append((pos, did, did, pack_names[did], hd["taken_by"]))
+
+        day = date.fromisoformat(made)
+        name = f"{cube['name']} {_kind_name(kind)}, {day.day} {day:%b %Y}"
+        draft_id = conn.execute(
+            "INSERT INTO drafts (table_id, cube_id, kind, made, name, state, rev, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (parsed["table_id"], cube_id, kind, made, name, state, rev, now_iso())).lastrowid
+    else:
+        if existing["kind"] != kind:
+            raise DraftConflict("draft kind does not match existing draft")
+        if existing["cube_id"] is not None and existing["cube_id"] != cube_id:
+            raise DraftConflict("draft cube does not match existing draft")
+        if existing["state"] == "over" and state != "over":
+            raise DraftConflict("a finished draft cannot go back to under way")
+        if existing["state"] == "abandoned" and state != "abandoned":
+            raise DraftConflict("an abandoned draft cannot change state")
+
+        draft_id = existing["id"]
+        if kind == "packs":
+            prev_names = {
+                r["source_deck_id"]: r["name"] for r in conn.execute(
+                    "SELECT source_deck_id, name FROM draft_half_decks WHERE draft_id = ?",
+                    (draft_id,))
+            }
+            for r in conn.execute(
+                    "SELECT pack_names FROM draft_players WHERE draft_id = ?", (draft_id,)):
+                for k, v in json.loads(r["pack_names"]).items():
+                    prev_names.setdefault(int(k), v)
+            decks_repo = DeckRepository(conn)
+            for pos, hd in enumerate(parsed["half_decks"]):
+                did = hd["deck_id"]
+                deck = decks_repo.get(did)
+                if deck is not None:
+                    half_deck_rows.append((pos, did, did, deck["name"], hd["taken_by"]))
+                elif did in prev_names:
+                    half_deck_rows.append((pos, None, did, prev_names[did], hd["taken_by"]))
+                else:
+                    raise DraftRefused("a half-deck in this draft was not found")
+
+        conn.execute(
+            "UPDATE drafts SET state = ?, rev = ?, made = ? WHERE id = ?",
+            (state, rev, made, draft_id))
+
+    # Upsert players, preserving any existing deck_id / drafted_lands / pack_names
+    # (e.g. a draft previously saved from the /draft#... link).
+    packs_by_seat: dict[int, list[int]] = {}
+    pack_names_by_seat: dict[int, dict[str, str]] = {}
+    if kind == "packs":
+        for _, _, source_id, hd_name, taken_by in half_deck_rows:
+            if taken_by is not None:
+                packs_by_seat.setdefault(taken_by, []).append(source_id)
+                pack_names_by_seat.setdefault(taken_by, {})[str(source_id)] = hd_name
+
+    existing_players = {
+        r["seat"]: dict(r) for r in conn.execute(
+            "SELECT seat, packs, deck_id, drafted_lands, pack_names "
+            "FROM draft_players WHERE draft_id = ?", (draft_id,))
+    }
+    incoming_seats = set()
+    for p in parsed["players"]:
+        seat = p["seat"]
+        incoming_seats.add(seat)
+        prev = existing_players.get(seat)
+        if kind == "packs":
+            seat_packs = json.dumps(packs_by_seat.get(seat, []))
+            merged_names = json.loads(prev["pack_names"]) if prev else {}
+            merged_names.update(pack_names_by_seat.get(seat, {}))
+            seat_pack_names = json.dumps(merged_names)
+        else:
+            seat_packs = prev["packs"] if prev else "[]"
+            seat_pack_names = prev["pack_names"] if prev else "{}"
+        conn.execute(
+            "INSERT INTO draft_players "
+            "(draft_id, seat, name, packs, deck_id, drafted_lands, pack_names, is_bot) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (draft_id, seat) DO UPDATE SET "
+            "name = excluded.name, packs = excluded.packs, pack_names = excluded.pack_names, "
+            "is_bot = excluded.is_bot",
+            (draft_id, seat, p["name"], seat_packs,
+             prev["deck_id"] if prev else None,
+             prev["drafted_lands"] if prev else "{}",
+             seat_pack_names, 1 if p["bot"] else 0))
+
+    for seat, prev in existing_players.items():
+        if seat not in incoming_seats and prev["deck_id"] is None:
+            conn.execute(
+                "DELETE FROM draft_players WHERE draft_id = ? AND seat = ?",
+                (draft_id, seat))
+
+    # Replace packs or half-decks for this draft.
+    conn.execute(
+        "DELETE FROM draft_pack_cards "
+        "WHERE pack_id IN (SELECT id FROM draft_packs WHERE draft_id = ?)", (draft_id,))
+    conn.execute("DELETE FROM draft_packs WHERE draft_id = ?", (draft_id,))
+    conn.execute("DELETE FROM draft_half_decks WHERE draft_id = ?", (draft_id,))
+
+    if kind == "packs":
+        conn.executemany(
+            "INSERT INTO draft_half_decks "
+            "(draft_id, position, deck_id, source_deck_id, name, taken_by) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [(draft_id, *row) for row in half_deck_rows])
+    else:
+        for pack in parsed["packs"]:
+            pack_id = conn.execute(
+                "INSERT INTO draft_packs (draft_id, number, round, seat, state) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (draft_id, pack["number"], pack["round"], pack["seat"], pack["state"])).lastrowid
+            conn.executemany(
+                "INSERT INTO draft_pack_cards "
+                "(pack_id, position, printing_id, finish, taken_by, pick) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [(pack_id, pos, c["printing_id"], c["finish"], c["taken_by"], c["pick"])
+                 for pos, c in enumerate(pack["cards"])])
+
+    return {"draft_id": draft_id, "rev": rev, "changed": True}

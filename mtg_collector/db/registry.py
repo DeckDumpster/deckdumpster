@@ -644,6 +644,21 @@ def resolve_subject(conn, issuer: str, sub: str) -> Optional[str]:
     return row[0] if row else None
 
 
+def resolve_subject_tenant(conn, issuer: str, sub: str) -> Optional[str]:
+    """The active database_id an OIDC (issuer, sub) opens, or None.
+
+    Checks claimed accounts first; if the subject has signed in before and its
+    email's invitation is still unclaimed, claims it.
+    """
+    database_id = _account_database_id(conn, issuer, sub)
+    if database_id is not None:
+        return database_id
+    email = resolve_subject(conn, issuer, sub)
+    if email is None:
+        return None
+    return resolve_account(conn, issuer, sub, email)
+
+
 def set_tenant_key(conn, name: str, secret: str) -> None:
     row = find_tenant(conn, name)
     blob = keycrypt.encrypt(secret.encode("utf-8"), row["database_id"], keycrypt.master_key())

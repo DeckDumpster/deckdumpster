@@ -64,7 +64,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 
 from mtg_collector.cli.page_routes import DRAFT_PATH, INVITE_PATH
 from mtg_collector.mcp_auth import SKILL_CLIENT_PATH, McpAuth, Refusal
-from mtg_collector.table_access import TABLE_PATH
+from mtg_collector.table_access import TABLE_PATH, TABLE_WRITE_PATH, table_write_refusal
 
 ENV_PREFIX = "MTGC_OIDC_"
 ENV_AUTOMATION_TOKEN = "MTGC_AUTOMATION_TOKEN"
@@ -531,6 +531,17 @@ class OidcMiddleware:
             return
         if self.mcp is not None and path in self.mcp.metadata_paths:
             await self.mcp.metadata(request)(scope, receive, send)
+            return
+        if TABLE_WRITE_PATH.fullmatch(path):
+            refusal = table_write_refusal(scope)
+            if refusal is not None:
+                status, msg = refusal
+                headers = {"cache-control": "private, no-store"} if self.multi else None
+                await JSONResponse({"error": msg}, status_code=status, headers=headers)(
+                    scope, receive, send)
+                return
+            scope["mtgc.table_writer"] = True
+            await self.app(scope, receive, send)
             return
         # An invite link opens without a sign-in; the tenant layer works out who it is.
         if self.multi and scope["method"] == "GET" and INVITE_PATH.fullmatch(path):

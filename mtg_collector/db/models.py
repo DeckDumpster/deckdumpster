@@ -5132,33 +5132,85 @@ CUBE_PACK_MODES = ("detach", "delete")
 
 
 class DraftRepository:
-    """Saved drafts: the record of a finished draft and which deck is each player's."""
+    """Drafts: the record of a draft, its players, packs (or half-decks), and decks."""
 
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
-    def _read(self, where: str = "", params: tuple = ()) -> List[Dict[str, Any]]:
+    def _read(self, where: str = "", params: tuple = (),
+              include_cards: bool = False) -> List[Dict[str, Any]]:
         drafts = [dict(r) for r in self.conn.execute(
             f"""SELECT dr.id, dr.table_id, dr.cube_id, cu.name AS cube_name, dr.kind, dr.made,
-                       COALESCE(g.name, dr.name) AS name, dr.name AS saved_name,
+                       dr.state, COALESCE(g.name, dr.name) AS name, dr.name AS saved_name,
                        dr.group_id, dr.created_at
                   FROM drafts dr
                   LEFT JOIN cubes cu ON cu.id = dr.cube_id
                   LEFT JOIN deck_groups g ON g.id = dr.group_id
                  {where} ORDER BY dr.made DESC, dr.id DESC""", params)]
         for draft in drafts:
+            draft_id = draft["id"]
             draft["players"] = [
-                {**dict(r), "packs": json.loads(r["packs"])} for r in self.conn.execute(
-                    """SELECT dp.seat, dp.name, dp.packs, dp.deck_id, d.name AS deck_name
+                {"seat": r["seat"], "name": r["name"], "bot": bool(r["is_bot"]),
+                 "packs": json.loads(r["packs"]), "deck_id": r["deck_id"],
+                 "deck_name": r["deck_name"]}
+                for r in self.conn.execute(
+                    """SELECT dp.seat, dp.name, dp.is_bot, dp.packs, dp.deck_id,
+                              d.name AS deck_name
                          FROM draft_players dp LEFT JOIN decks d ON d.id = dp.deck_id
-                        WHERE dp.draft_id = ? ORDER BY dp.seat""", (draft["id"],))]
+                        WHERE dp.draft_id = ? ORDER BY dp.seat""", (draft_id,))]
+            packs = [dict(r) for r in self.conn.execute(
+                """SELECT pk.id, pk.number, pk.round, pk.seat, pk.state,
+                          (SELECT COUNT(*) FROM draft_pack_cards c
+                            WHERE c.pack_id = pk.id) AS card_count
+                     FROM draft_packs pk
+                    WHERE pk.draft_id = ? ORDER BY pk.number""", (draft_id,))]
+            if include_cards:
+                cards_by_pack: Dict[int, List[Dict[str, Any]]] = {}
+                # Sealed means sealed: while a draft is under way, never read pack cards.
+                if draft["state"] != "under_way" and packs:
+                    for r in self.conn.execute(
+                        """SELECT dpc.pack_id, dpc.position, dpc.printing_id, dpc.finish,
+                                  dpc.taken_by, dpc.pick, c.name, p.set_code,
+                                  p.collector_number, p.rarity, c.type_line, c.mana_cost,
+                                  c.colors, p.image_uri
+                             FROM draft_pack_cards dpc
+                             JOIN draft_packs pk ON pk.id = dpc.pack_id
+                             LEFT JOIN printings p ON p.printing_id = dpc.printing_id
+                             LEFT JOIN cards c ON c.oracle_id = p.oracle_id
+                            WHERE pk.draft_id = ? AND pk.state != 'sealed'
+                            ORDER BY dpc.pack_id, dpc.position""", (draft_id,)):
+                        cards_by_pack.setdefault(r["pack_id"], []).append({
+                            "position": r["position"], "printing_id": r["printing_id"],
+                            "finish": r["finish"], "name": r["name"],
+                            "set_code": r["set_code"],
+                            "collector_number": r["collector_number"],
+                            "rarity": r["rarity"], "type_line": r["type_line"],
+                            "mana_cost": r["mana_cost"],
+                            "colors": parse_json_array(r["colors"]),
+                            "image_uri": r["image_uri"],
+                            "taken_by": r["taken_by"], "pick": r["pick"],
+                        })
+                for pack in packs:
+                    if draft["state"] == "under_way" or pack["state"] == "sealed":
+                        pack["cards"] = None
+                    else:
+                        pack["cards"] = cards_by_pack.get(pack["id"], [])
+            draft["packs"] = packs
+            draft["half_decks"] = [
+                dict(r) for r in self.conn.execute(
+                    """SELECT dh.deck_id, COALESCE(d.name, dh.name) AS name, dh.taken_by
+                         FROM draft_half_decks dh
+                         LEFT JOIN decks d ON d.id = dh.deck_id
+                        WHERE dh.draft_id = ? ORDER BY dh.position""", (draft_id,))]
         return drafts
 
-    def list_all(self) -> List[Dict[str, Any]]:
+    def list_all(self, cube_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        if cube_id is not None:
+            return self._read("WHERE dr.cube_id = ?", (cube_id,))
         return self._read()
 
     def get(self, draft_id: int) -> Optional[Dict[str, Any]]:
-        return next(iter(self._read("WHERE dr.id = ?", (draft_id,))), None)
+        return next(iter(self._read("WHERE dr.id = ?", (draft_id,), include_cards=True)), None)
 
     def find(self, table_id: str) -> Optional[Dict[str, Any]]:
         return next(iter(self._read("WHERE dr.table_id = ?", (table_id,))), None)
@@ -5187,7 +5239,7 @@ class DraftRepository:
     # --- what a pull list reads and ticks (services/pull_list.py) ---
 
     def of_cube(self, cube_id: int) -> List[Dict[str, Any]]:
-        return self._read("WHERE dr.cube_id = ?", (cube_id,))
+        return self.list_all(cube_id)
 
     def kept(self, draft_id: int) -> Dict[int, Dict[str, dict]]:
         """{seat: {"lands": {name: drafted}, "packs": {pack id: name}}}."""
@@ -5231,8 +5283,8 @@ class DraftRepository:
             [(draft_id, putback, line, seat) for seat in seats])
 
     def delete(self, draft_id: int) -> Optional[Dict[str, int]]:
-        """Delete a draft's decks, its group and its record, and nothing else.  Another
-        deck filed in the group stays, in no group."""
+        """Delete a draft's decks, packs, half-decks, group and record, and nothing else.
+        Another deck filed in the group stays, in no group."""
         draft = self.get(draft_id)
         if draft is None:
             return None
@@ -5240,6 +5292,12 @@ class DraftRepository:
         deleted = sum(decks.delete(p["deck_id"]) for p in draft["players"] if p["deck_id"])
         if draft["group_id"] is not None:
             DeckGroupRepository(self.conn).delete(draft["group_id"], "ungroup")
+        self.conn.execute(
+            "DELETE FROM draft_pack_cards "
+            "WHERE pack_id IN (SELECT id FROM draft_packs WHERE draft_id = ?)",
+            (draft_id,))
+        self.conn.execute("DELETE FROM draft_packs WHERE draft_id = ?", (draft_id,))
+        self.conn.execute("DELETE FROM draft_half_decks WHERE draft_id = ?", (draft_id,))
         self.conn.execute("DELETE FROM draft_ticks WHERE draft_id = ?", (draft_id,))
         self.conn.execute("DELETE FROM draft_players WHERE draft_id = ?", (draft_id,))
         self.conn.execute("DELETE FROM drafts WHERE id = ?", (draft_id,))

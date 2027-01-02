@@ -135,6 +135,99 @@ and only on those four paths; nothing is added for any other. Signed out they an
 never the redirect to sign-in. `tests/test_table_decks.py` and `tests/test_table_cubes.py`
 are the gate.
 
+## What the virtual table's server may write
+
+`PUT /api/play/drafts/{table_id}` (`TABLE_WRITE_PATH` in `table_access.py`, handler in
+`routes/drafts.py`, rules in `services/drafts.py`) lets the virtual table's server write a
+draft and its packs here, and nothing else. `TABLE_PATH` is untouched: no browser origin
+gets CORS headers on `/api/play/drafts/*`, and a browser's cookie, Access token, MCP
+bearer, machine token or `MTGC_AUTOMATION_TOKEN` never opens it.
+
+**Key and delivery.** The caller sends `Authorization: Bearer <MTGC_TABLE_KEY>`. Without
+`MTGC_TABLE_KEY` set (or blank), `TABLE_WRITE_PATH` answers `404 {"error": "Not found"}`.
+With it set, `table_write_refusal` compares the bearer in constant time and answers
+`401 {"error": "unauthorized"}` to anything else (same answer whether or not the draft
+exists). The key opens only `TABLE_WRITE_PATH` and never appears in a log or an answer.
+`deploy/oidc-env.sh` reads the optional Secrets Manager secret
+`<MTGC_SECRET_PREFIX:-mtgc>/<instance>/table` (`{"MTGC_TABLE_KEY": "..."}`) into
+`oidc.env` without printing it; `deploy/oidc_env_keys.py` marks `MTGC_TABLE_KEY` optional
+so instances without it still deploy.
+
+**Request body.** JSON object, at most `262144` bytes (larger is `413`), with exact keys
+(any missing or extra key is `400`):
+
+```json
+{
+  "v": 1,
+  "rev": 1,
+  "owner": "<OIDC sub of the cube's owner>",
+  "cube": 1,
+  "kind": "booster",
+  "made": "2027-01-01",
+  "state": "under_way",
+  "players": [
+    {"seat": 0, "name": "You", "bot": false},
+    {"seat": 1, "name": "Bo", "bot": false}
+  ],
+  "packs": [
+    {
+      "number": 1,
+      "round": 1,
+      "seat": 0,
+      "state": "sealed",
+      "cards": [
+        {"printing": "<printing_id>", "finish": "nonfoil", "taken_by": null, "pick": null}
+      ]
+    }
+  ],
+  "half_decks": []
+}
+```
+
+- `table_id` (path): 1–100 non-whitespace chars, no `/`.
+- `v`: integer `1`. `rev`: integer `>= 1` that grows with each change to the draft; a send
+  with `rev <= current` succeeds with `200 {"draft_id": id, "rev": current, "changed": false}`
+  and changes nothing.
+- `owner`: the cube owner's OIDC `sub` (1–200 chars), resolved through `registry.sqlite`
+  (`registry.resolve_subject_tenant`). Unknown, detached or purged accounts get `403`.
+- `cube`: positive integer cube id. Checked as belonging to `owner` (else `404`), and the
+  `deal` limit (`services/table_cubes.py:deals_of`) checked across all packs, **only when
+  the draft first arrives**. Later sends of a draft already kept are not refused if the
+  cube was changed or deleted since.
+- `kind`: lowercase word `[a-z][a-z0-9]{0,19}` (`packs`, `solomon`, `booster`, `pick2`,
+  `quick`). `made`: `YYYY-MM-DD`.
+- `state`: `"under_way"`, `"over"`, or `"abandoned"`. Once `"over"`, a newer `rev` cannot
+  go back to `"under_way"` or `"abandoned"` (`409`); once `"abandoned"`, a newer `rev`
+  cannot change state (`409`).
+- `players`: 1–16 objects with exact keys `seat` (`0..15`, unique), `name` (1–60 chars),
+  `bot` (`true`/`false`).
+- Card drafts (`kind != "packs"`): `half_decks` must be `[]`. `packs` has 0–100 objects
+  (at least 1 while `state == "under_way"`), exact keys `number` (`1..100`, unique),
+  `round` (`1..50`), `seat` (`null` or a player's seat), `state` (`"sealed"` or `"unused"`
+  when `under_way`; `"drafted"` or `"unused"` when `over`; `"unused"` when `abandoned`),
+  `cards` (1–100 objects). Each card has exact keys `printing` (known printing id),
+  `finish` (valid finish of that printing), `taken_by` (`null` or a player's seat), `pick`
+  (`null` or `1..100`); `taken_by` and `pick` are set together and both `null` on `"unused"`
+  packs.
+- Pack drafts (`kind == "packs"`): `packs` must be `[]` (no pack container is made).
+  `half_decks` has 1–100 objects with exact keys `deck_id` (unique; must be one of the
+  cube's packs on first arrival) and `taken_by` (`null` or a player's seat).
+- A draft previously saved from `/draft#…` under the same `table_id` is updated in place
+  with its existing decks, group and pull-list ticks preserved.
+
+**Answers:** `200 {"draft_id": int, "rev": int, "changed": bool}`; `400 {"error": ...}`
+(malformed/invalid payload, unknown printing/finish, exceeds `deal`, unknown half-deck);
+`401 {"error": "unauthorized"}` (missing/wrong table key); `403 {"error": "unknown account"}`;
+`404 {"error": "Not found"}` (no key configured) or `404 {"error": "cube not found"}`;
+`409 {"error": ...}` (kind/cube mismatch or disallowed state transition);
+`413 {"error": "request body is too large"}`. No error or response names any dealt card or
+printing.
+
+**Sealed means sealed.** While `state == "under_way"`, `GET /api/drafts`,
+`GET /api/drafts/{id}`, `list_drafts`, `get_draft`, pull-list reads and refusals never
+disclose any card or printing in any pack (`cards` is `null`; only `number`, `round`,
+`seat`, `state` and `card_count` are shown). `tests/test_table_drafts.py` is the gate.
+
 ## Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy

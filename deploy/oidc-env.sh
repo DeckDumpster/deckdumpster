@@ -34,6 +34,19 @@ ccsec=$(printf '%s' "$cc" | python3 -c 'import json,sys; print(json.load(sys.std
 health=$(existing MTGC_HEALTH_REQUIRE_AUTH)
 health=${health:-0}
 
+# Virtual table writing key (optional): absent means the table's writing routes stay 404.
+table_key=""
+table_err=$(mktemp)
+if table=$(aws secretsmanager get-secret-value --secret-id "${prefix}/${instance}/table" \
+    --query SecretString --output text 2>"$table_err"); then
+    table_key=$(printf '%s' "$table" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("MTGC_TABLE_KEY", ""))')
+elif ! grep -q "ResourceNotFoundException" "$table_err"; then
+    cat "$table_err" >&2
+    rm -f "$table_err"
+    exit 1
+fi
+rm -f "$table_err"
+
 mkdir -p "$dir"
 chmod 700 "$dir"
 umask 077
@@ -51,6 +64,7 @@ MTGC_MCP_RESOURCE=https://${host}/mcp
 MTGC_AUTOMATION_TOKEN=${token}
 MTGC_MACHINE_CLIENTS=${ccid}
 MTGC_HEALTH_REQUIRE_AUTH=${health}
+MTGC_TABLE_KEY=${table_key}
 ENV
 mv "$tmp" "$file"
 chmod 600 "$file"
