@@ -114,6 +114,7 @@ PARAMETRIZED_SAMPLES = {
     "/deck-builder/": "/deck-builder/1",
     "/decks/": "/decks/1",
     "/deck-groups/": "/deck-groups/1",
+    "/drafts/": "/drafts/1",
     "/sets/": "/sets/fdn",
     "/card/": "/card/fdn/1",
     "/invite/": "/invite/abc",

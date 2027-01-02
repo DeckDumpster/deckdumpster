@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 
 from mtg_collector.db.models import (
+    CUBE_ORDERS,
     CUBE_PACK_MODES,
     CubeRepository,
 )
@@ -69,7 +70,7 @@ def _create_cube(tenant: _Tenant, args: dict) -> dict:
 
 def _prepare_update_cube(args: dict) -> dict:
     return _prepare_metadata(_refuse_unknown_keys(
-        args, "update_cube", ("id", "name", "description", "storage_location", "metadata")))
+        args, "update_cube", ("id", "name", "description", "storage_location", "metadata", "order")))
 
 
 def _update_cube(tenant: _Tenant, args: dict) -> dict:
@@ -237,12 +238,15 @@ TOOLS = (
     ToolSpec(
         "update_cube",
         "Rename a cube or change its description, storage_location (where it is "
-        "kept, free text) or metadata. Partial: an absent key is left unchanged, and null "
+        "kept, free text), metadata or order: the order its cards are kept in, which a "
+        "draft's pull list goes by (\"name\", a new cube's, or \"rarity\": commons, "
+        "uncommons, rares, mythics, each by collector number). Partial: an absent key is left unchanged, and null "
         "(or an empty string) clears the description or storage_location. metadata, when "
         "given, replaces the whole map ({} clears it); the server does not interpret it. "
         "The list is untouched. Returns what get_cube returns.",
         _object({"id": _ID, "name": _STRING, "description": _NULLABLE_STRING,
-                 "storage_location": _NULLABLE_STRING, "metadata": _METADATA}, ("id",)),
+                 "storage_location": _NULLABLE_STRING, "metadata": _METADATA,
+                 "order": {**_STRING, "enum": list(CUBE_ORDERS)}}, ("id",)),
         _update_cube, _prepare_update_cube),
     ToolSpec(
         "delete_cube",

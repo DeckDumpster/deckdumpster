@@ -11,7 +11,7 @@ from mtg_collector.db.enrich import (
     enrich_price_joins,
 )
 
-SCHEMA_VERSION = 75
+SCHEMA_VERSION = 76
 
 
 class SchemaIntegrityError(Exception):
@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS cubes (
     name TEXT NOT NULL UNIQUE CHECK (name <> ''),
     description TEXT,
     storage_location TEXT,
+    -- The order the cube's cards are kept in (`order` to callers): what a pull list goes by.
+    card_order TEXT NOT NULL DEFAULT 'name' CHECK (card_order IN ('name', 'rarity')),
     rule_set_code TEXT,
     rule_no_basics INTEGER CHECK (rule_no_basics IN (0, 1)),
     rule_common INTEGER CHECK (rule_common >= 0),
@@ -1117,7 +1119,21 @@ CREATE TABLE IF NOT EXISTS draft_players (
     name TEXT NOT NULL,
     packs TEXT NOT NULL,                -- JSON list of pack deck ids
     deck_id INTEGER,
+    -- What the link said, which the deck's lines do not keep: the basic lands drafted from
+    -- the cube ({name: count}; the rest of a deck's are not from it) and the packs' names.
+    drafted_lands TEXT NOT NULL DEFAULT '{}',
+    pack_names TEXT NOT NULL DEFAULT '{}',   -- {pack deck id: name}
     PRIMARY KEY (draft_id, seat)
+);
+-- A pull list's ticks: how many of a seat's copies a ticked line covered, Pull (putback 0)
+-- and Put back (1) apart.  `line` is the card's oracle_id, "pack:<id>" or "lands:<seat>".
+CREATE TABLE IF NOT EXISTS draft_ticks (
+    draft_id INTEGER NOT NULL REFERENCES drafts(id),
+    putback INTEGER NOT NULL CHECK (putback IN (0, 1)),
+    line TEXT NOT NULL,
+    seat INTEGER NOT NULL,
+    copies INTEGER NOT NULL,
+    PRIMARY KEY (draft_id, putback, line, seat)
 );
 CREATE INDEX IF NOT EXISTS idx_draft_players_deck ON draft_players(deck_id);
 CREATE TRIGGER IF NOT EXISTS draft_players_follow_deck_delete
@@ -1489,6 +1505,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v73_to_v74(conn)
         if current < 75:
             _migrate_v74_to_v75(conn)
+        if current < 76:
+            _migrate_v75_to_v76(conn)
 
     # Record schema version
     conn.execute(
@@ -3694,6 +3712,23 @@ def _migrate_v72_to_v73(conn: sqlite3.Connection):
         "CREATE INDEX IF NOT EXISTS idx_printings_flavor_name"
         " ON printings(flavor_name, printing_id) WHERE flavor_name IS NOT NULL"
     )
+
+
+def _migrate_v75_to_v76(conn: sqlite3.Connection):
+    """A cube's order, and what a saved draft's pull list keeps.  The catalogue file holds
+    neither."""
+    def columns(table):
+        return {r[1] for r in conn.execute(f"PRAGMA main.table_info({table})")}
+
+    if columns("cubes") and "card_order" not in columns("cubes"):
+        conn.execute("ALTER TABLE cubes ADD COLUMN card_order TEXT NOT NULL DEFAULT 'name' "
+                     "CHECK (card_order IN ('name', 'rarity'))")
+    if not columns("draft_players"):
+        return
+    for column in ("drafted_lands", "pack_names"):
+        if column not in columns("draft_players"):
+            conn.execute(f"ALTER TABLE draft_players ADD COLUMN {column} TEXT NOT NULL DEFAULT '{{}}'")
+    conn.executescript(DRAFTS_SQL)
 
 
 def _migrate_v74_to_v75(conn: sqlite3.Connection):

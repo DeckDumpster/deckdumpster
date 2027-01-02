@@ -830,12 +830,16 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
 
   // ── Menus ──
+  // The order the cube's cards are kept in, which a draft's pull list goes by.
+  const ORDERS = [['name', 'Name'], ['rarity', 'Rarity, then number']];
   function moreMenu() {
     const item = (label, fn, extra = {}) => ({ label, onSelect: act(fn), ...extra });
     DD.menu($('more'), [
       // A phone's header holds only ⋯, so every header action is in it.
       ...(phone.matches ? [item(S.edit ? 'Done editing' : 'Edit list', () => setEdit(!S.edit)),
         ...(buying() ? [item(`Buy ${buying()} missing…`, () => buyMenu($('more')))] : []), '-'] : []),
+      { heading: 'Cube kept by' }, ...ORDERS.map(([order, label]) => item(label,
+        () => send('PUT', BASE, { order }), { checked: CUBE.order === order })), '-',
       item('Rename…', renameSheet), item('Replace list from paste…', pasteSheet), item('Rebuild list from rule…', buildSheet),
       item('Add a pack…', addPackSheet), item('Change history', () => { S.tab = 'history'; render(); }), '-',
       item('Delete cube…', deleteSheet, { danger: true }),

@@ -69,6 +69,7 @@ because a whole cube is more than an agent's client accepts; the page's routes s
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
 `list_drafts`, `get_draft` and `delete_draft` read and delete saved drafts through
 `DraftRepository`, as `DELETE /api/drafts/<id>` does. Saving one is the page's alone.
+`get_pull_list` and `tick_pull_list` share `services/pull_list.py` with `/api/drafts/<id>/pull`.
 The wishlist tools and `/api/wishlist` share `WishlistRepository` and
 `db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
 a named set or number with no such printing is refused, never saved as "any printing".

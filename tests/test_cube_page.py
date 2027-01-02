@@ -1290,6 +1290,23 @@ def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_
     assert page.locator('.trow a[href="/cubes/7"]').inner_text() == "New Name"
 
 
+def test_the_order_a_cube_is_kept_by_is_chosen_from_its_menu(page):
+    WRITE_REPLY["reply"] = (200, {**CUBE, "order": "rarity"})
+    STATE["cube"] = {**CUBE, "order": "name"}
+    _show_cube(page, STATE["cube"])
+    page.locator("#more").click()
+    expect(page.get_by_role("menuitemradio", name="Name")).to_have_attribute("aria-checked", "true")
+    STATE["cube"] = WRITE_REPLY["reply"][1]
+
+    page.get_by_role("menuitemradio", name="Rarity, then number").click()
+
+    page.wait_for_load_state("networkidle")
+    page.locator("#more").click()
+    expect(page.get_by_role("menuitemradio", name="Rarity, then number")).to_have_attribute(
+        "aria-checked", "true")
+    assert POSTS == [("PUT", "/api/cubes/7", {"order": "rarity"})]
+
+
 def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes_list(page):
     stored = {**CUBE, "storage_location": "shelf 2, left side"}
     WRITE_REPLY["reply"] = (200, stored)

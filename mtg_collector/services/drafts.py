@@ -126,6 +126,15 @@ def _merged(lines: list[dict]) -> list[dict]:
     return list(merged.values())
 
 
+def _lands(drafted: list[dict]) -> Counter:
+    """{name: how many} of the basic lands among the cards drafted into the main deck."""
+    lands = Counter()
+    for line in drafted:
+        if line["zone"] == "mainboard" and line["name"] in BASIC_BY_COLOR.values():
+            lands[line["name"]] += line["quantity"]
+    return lands
+
+
 def _read(conn, data) -> dict:
     """The checked draft: its cube, and each player with the lines of their deck."""
     if not isinstance(data, dict):
@@ -193,6 +202,8 @@ def _read(conn, data) -> dict:
             "left_out": sum(line["quantity"] for line in drafted if line["zone"] == "sideboard"),
             "size": sum(line["quantity"] for line in lines if line["zone"] == "mainboard"),
             "cards": drafted,
+            "drafted_lands": _lands(drafted),
+            "pack_name_of": {p: pack_names[p] for p in packs},
         })
 
     # A card the cube no longer holds is saved all the same, and said.
@@ -302,6 +313,7 @@ def save_draft(conn, data, replace=(), restore=()) -> dict:
         else:
             repo.update(deck_id, {})
         repo.set_expected_cards(deck_id, player["lines"])
-        drafts.set_player(draft_id, player["seat"], player["name"], player["packs"], deck_id)
+        drafts.set_player(draft_id, player["seat"], player["name"], player["packs"], deck_id,
+                          player["drafted_lands"], player["pack_name_of"])
     return {"draft_id": draft_id, "group_id": group_id,
             "saved": [player["seat"] for player, _ in plans]}

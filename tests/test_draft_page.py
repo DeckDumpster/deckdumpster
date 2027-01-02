@@ -102,6 +102,11 @@ def test_signed_out_then_signed_in_saves_four_decks(site, open_page, viewport):
 
     page.get_by_role("button", name="Save 4 decks").click()
 
+    # Saving leads to the pull list, and from there back to the decks' group.
+    page.wait_for_url(f"{at}/drafts/*")
+    expect(page.locator("h1")).to_have_text("Pull list")
+    _fits(page)
+    page.get_by_role("link", name="Back to the draft").click()
     page.wait_for_url(f"{at}/deck-groups/*")
     for name in ("Ana", "Bo", "Cy", "Di"):
         expect(page.locator("#list")).to_contain_text(f"{name}'s deck")
@@ -114,7 +119,7 @@ def test_a_rebuilt_and_a_deleted_deck_are_asked_about(site, open_page):
     _sign_in(page, at)
     page.goto(f"{at}/draft#{link(draft(player(), player(1, 'Bo')))}")
     page.get_by_role("button", name="Save 2 decks").click()
-    page.wait_for_url(f"{at}/deck-groups/*")
+    page.wait_for_url(f"{at}/drafts/*")
 
     page.goto(f"{at}/draft#{link(draft(player(), player(1, 'Bo')))}")
     expect(page.locator("#words")).to_contain_text("These decks are already saved")
@@ -132,7 +137,7 @@ def test_a_rebuilt_and_a_deleted_deck_are_asked_about(site, open_page):
     expect(button).to_have_text("Save 3 decks")
     _fits(page)
     button.click()
-    page.wait_for_url(f"{at}/deck-groups/*")
+    page.wait_for_url(f"{at}/drafts/*")
     assert world.run("SELECT COUNT(*) FROM decks WHERE name LIKE '%''s deck'") == [(3,)]
 
 
@@ -172,14 +177,18 @@ def test_a_drafts_deck_says_so_offers_no_copies_and_deletes_the_draft(site, open
     _sign_in(page, at)
     page.goto(f"{at}/draft#{link(draft())}")
     page.get_by_role("button", name="Save 2 decks").click()
-    page.wait_for_url(f"{at}/deck-groups/*")
+    page.wait_for_url(f"{at}/drafts/*")
+    pull = page.url
+    page.get_by_role("link", name="Back to the draft").click()
 
+    expect(page.get_by_role("link", name="Pull list")).to_have_attribute("href", pull[len(at):])
     page.get_by_role("button", name="More").click()
     expect(page.get_by_role("menuitem", name="Delete this draft…")).to_be_visible()
     page.keyboard.press("Escape")
     page.locator("#list a.nm", has_text="Ana's deck").click()
 
     expect(page.locator("#draft")).to_have_text("From Innistrad quick draft, 1 Jan 2027")
+    expect(page.locator("#pull")).to_have_attribute("href", pull[len(at):])
     page.get_by_role("button", name="More").click()
     expect(page.get_by_role("menuitem", name="Delete deck…")).to_be_visible()
     for offered in ("Build from my collection", "Add expected cards to the collection…"):
